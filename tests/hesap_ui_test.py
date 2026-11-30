@@ -399,15 +399,85 @@ def main() -> int:
         kontrol(pencere.giden_var.get() == "smtp.gmail.com" and
                 pencere.giden_port_var.get() == "465", "giden sunucu hazır")
         kontrol(pencere.ad_var.get() == "Gmail", "hesap adı önerildi")
+        # Eski stil kaldırıldı: Gmail'de kimlik doğrudan Google (OAuth2)
+        kontrol(pencere.kimlik_var.get() == "Google (OAuth2)",
+                "Gmail ayarı kimliği Google (OAuth2)")
         # Kaydet: yeni hesap eklenir ve ona geçilir
         pencere.eposta_var.set("yeni@gmail.com")
-        pencere.parola_var.set("uygulama parolası 123")
+        kontrol(pencere.kimlik_kutu.cget("values") == ("Google (OAuth2)",),
+                "Gmail adresinde kimlik listesi yalnız OAuth2")
+        kontrol(pencere.kimlik_var.get() == "Google (OAuth2)",
+                "Gmail adresinde eski stil seçilemiyor")
+        pencere._oauth_kayit = {"access_token": "t", "refresh_token": "rt",
+                                "sona_erme": 99999999999}
         pencere._kaydet()
         bekle(uygulama, 2)
         kontrol(len(uygulama.ayarlar.hesaplar()) == 3, "yeni hesap eklendi")
         kontrol(uygulama.aktif_id != kurum_id, "yeni hesaba geçildi")
         kontrol(uygulama.istemci.hesap["kullanici"] == "yeni@gmail.com",
                 "istemci yeni hesabın")
+        gmail_yeni = [h for h in uygulama.ayarlar.hesaplar()
+                      if h.get("kullanici") == "yeni@gmail.com"]
+        kontrol(bool(gmail_yeni) and gmail_yeni[0].get("yontem") == "oauth2",
+                "Gmail hesabı yontem=oauth2 kaydedildi")
+        kontrol(bool(gmail_yeni) and not gmail_yeni[0].get("parola"),
+                "Gmail hesabında parola kaydedilmiyor")
+
+        # Google olmayan adreste eski stil hâlâ sunulur
+        pencere = ui_mod.HesapPenceresi(uygulama)
+        pencere.eposta_var.set("ad@kurum.gov.tr")
+        kontrol("Uygulama parolası" in pencere.kimlik_kutu.cget("values"),
+                "Google dışı adreste uygulama parolası duruyor")
+        # Eski stil kayıtlı Gmail hesabı düzenlemede OAuth2'ye zorlanır
+        pencere.destroy()
+        eski_gmail = dict(uygulama.istemci.hesap)
+        eski_gmail["yontem"] = "parola"
+        eski_gmail["parola"] = "1234567890abcdef"
+        eski_gmail.pop("oauth", None)
+        pencere = ui_mod.HesapPenceresi(uygulama, hesap=eski_gmail)
+        kontrol(pencere.kimlik_var.get() == "Google (OAuth2)",
+                "eski parola yöntemli Gmail düzenlemede OAuth2'ye zorlanır")
+        pencere.destroy()
+
+        # --- MEB kimlik öğesi: listede var, seçince sunucular dolar ---
+        pencere = ui_mod.HesapPenceresi(uygulama)
+        pencere.tur_degisken.set("imap")
+        pencere._tur_goster()
+        pencere.eposta_var.set("ad@meb.gov.tr")
+        kontrol("MEB (uygulama kodu)" in pencere.kimlik_kutu.cget("values"),
+                "MEB öğesi kimlik listesinde")
+        pencere.kimlik_var.set("MEB (uygulama kodu)")
+        kontrol(pencere.gelen_var.get() == "epostagelen.meb.gov.tr" and
+                pencere.gelen_port_var.get() == "993",
+                "MEB seçimi gelen sunucuyu doldurdu")
+        kontrol(pencere.giden_var.get() == "epostagiden.meb.gov.tr" and
+                pencere.giden_port_var.get() == "465",
+                "MEB seçimi giden sunucuyu doldurdu")
+        kontrol(pencere.parola_etiket.cget("text") == "Uygulama kodu:",
+                "MEB seçiminde etiket 'uygulama kodu'")
+        kontrol(pencere.ad_var.get() == "MEB", "MEB hesap adı önerildi")
+        # Kaydet: yontem=parola ile kaydedilmeli (OAuth istemez)
+        pencere.parola_var.set("uygulama-kodu-123")
+        pencere._kaydet()
+        bekle(uygulama, 2)
+        meb_kayit = [h for h in uygulama.ayarlar.hesaplar()
+                     if h.get("gelen_sunucu") == "epostagelen.meb.gov.tr"]
+        kontrol(len(meb_kayit) == 1 and meb_kayit[0].get("yontem") == "parola",
+                "MEB hesabı yontem=parola kaydedildi")
+        if meb_kayit:
+            kontrol(meb_kayit[0].get("giden_sunucu") ==
+                    "epostagiden.meb.gov.tr", "MEB giden sunucu kayıtlı")
+        # Kayıtlı MEB hesabı düzenlemede MEB kimliğiyle açılmalı
+        pencere = ui_mod.HesapPenceresi(uygulama, hesap=meb_kayit[0])
+        kontrol(pencere.kimlik_var.get() == "MEB (uygulama kodu)",
+                "MEB hesabı düzenlemede MEB kimliğiyle açılır")
+        pencere.destroy()
+        # Temizlik: MEB hesabını arayüz akışıyla sil (aktif o)
+        uygulama._hesap_sil_penceresi()
+        bekle(uygulama, 2)
+        kontrol(not [h for h in uygulama.ayarlar.hesaplar()
+                     if h.get("gelen_sunucu") == "epostagelen.meb.gov.tr"],
+                "MEB hesabı silindi")
 
         # --- Hesap silme (aktif) ---
         uygulama._hesap_sil_penceresi()
@@ -416,6 +486,46 @@ def main() -> int:
         kontrol(uygulama.aktif_id in (kurum_id, gmail_id),
                 f"aktif hesap geçerli kaldı ({uygulama.aktif_id})")
         kontrol(uygulama.istemci is not None, "silme sonrası bağlı")
+
+        # --- Hesap ekleme penceresi + Outlook hazır ayarı ---
+        pencere = ui_mod.HesapPenceresi(uygulama)
+        pencere._outlook_ayarla()
+        kontrol(pencere.tur_degisken.get() == "imap", "Outlook ayarı tür=imap")
+        kontrol(pencere.gelen_var.get() == "outlook.office365.com" and
+                pencere.gelen_port_var.get() == "993",
+                "Outlook gelen sunucu hazır")
+        kontrol(pencere.giden_var.get() == "smtp-mail.outlook.com" and
+                pencere.giden_port_var.get() == "587",
+                "Outlook giden sunucu hazır")
+        kontrol(pencere.kimlik_var.get() == "Microsoft (OAuth2)",
+                "Outlook kimliği Microsoft (OAuth2)")
+        kontrol(pencere.oauth_dugme.cget("text") ==
+                "Microsoft ile yetkilendir…",
+                "yetkilendirme düğmesi Microsoft etiketli")
+        kontrol(pencere.ad_var.get() == "Outlook", "Outlook hesap adı önerildi")
+        # Kaydet: OAuth kaydı verilerek eklenir; saglayıcı + SMTP STARTTLS
+        pencere.eposta_var.set("deneme@outlook.com.tr")
+        pencere._oauth_kayit = {"access_token": "t", "refresh_token": "rt",
+                                "sona_erme": 99999999999}
+        pencere._kaydet()
+        bekle(uygulama, 2)
+        kayitlar = uygulama.ayarlar.hesaplar()
+        outlook_hesap = [h for h in kayitlar
+                         if h.get("saglayici") == "microsoft"]
+        kontrol(len(outlook_hesap) == 1,
+                f"Outlook hesabı saglayıcı=microsoft kaydedildi ({len(kayitlar)})")
+        if outlook_hesap:
+            h = outlook_hesap[0]
+            kontrol(h.get("giden_guvenli") == "starttls",
+                    f"Outlook SMTP STARTTLS kayıtlı ({h.get('giden_guvenli')})")
+            kontrol(h.get("yontem") == "oauth2", "Outlook yöntemi oauth2")
+            kontrol(h.get("gelen_sunucu") == "outlook.office365.com",
+                    "Outlook gelen sunucu kayıtlı")
+            uygulama._hesap_sil_penceresi()
+            bekle(uygulama, 2)
+            kontrol(not [h2 for h2 in uygulama.ayarlar.hesaplar()
+                         if h2.get("saglayici") == "microsoft"],
+                    "Outlook hesabı silindi")
 
         # Kuyruk/yutma yardımcıları çökmemeli
         uygulama._kuyrugu_yut()

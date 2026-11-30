@@ -1,11 +1,13 @@
-"""IMAP/SMTP posta istemcisi (Gmail ve diğer IMAP hesapları için).
+"""IMAP/SMTP posta istemcisi (Gmail, Outlook.com ve diğer IMAP hesapları).
 
-Kurum Exchange'i EWS ile konuşur; Gmail gibi hesaplar IMAP (okuma) ve
-SMTP (gönderme) kullanır. `ImapIstemci`, `EwsIstemci` ile **aynı arayüzü**
+Kurum Exchange'i EWS ile konuşur; Gmail/Outlook gibi hesaplar IMAP (okuma)
+ve SMTP (gönderme) kullanır. `ImapIstemci`, `EwsIstemci` ile **aynı arayüzü**
 sunar — `ui.py` her ikisini de aynı çağrılarla kullanır.
 
-Gmail erişimi için Google hesabında 2 adımlı doğrulama açıkken üretilen
-16 haneli **uygulama parolası** gerekir (normal parola IMAP'ta reddedilir).
+Gmail erişimi **Google (OAuth2)** ile yapılır (`google_oturum.py`); eski
+stil uygulama parolası yöntemi kaldırıldı. Outlook.com'da Basic auth
+Microsoft tarafından kapatıldığından (16 Eylül 2024) yalnız
+**Microsoft (OAuth2)** ile bağlanılır (`microsoft_oturum.py`).
 
 Hata tipleri arayüzle ortaktır: kimlik hatası `EwsYetkiHatasi` (giriş
 penceresi açılır), istemci hatası `EwsHata`, ağ hatası
@@ -32,6 +34,7 @@ from typing import Iterable
 import requests
 
 from . import google_oturum
+from . import microsoft_oturum
 from . import sertifika
 from .ews import (
     Ek,
@@ -161,6 +164,11 @@ class ImapIstemci:
         self.giden_sunucu = hesap.get("giden_sunucu", "smtp.gmail.com")
         self.giden_port = int(hesap.get("giden_port", 465))
         self.guvenli = hesap.get("guvenli", "ssl")  # ssl | starttls
+        # SMTP güvenliği IMAP'tan ayrı olabilir (Outlook: IMAP SSL 993 +
+        # SMTP STARTTLS 587); kayıtta yoksa porttan çıkarılır.
+        self.giden_guvenli = hesap.get("giden_guvenli") or (
+            "starttls" if self.giden_port == 587 else self.guvenli
+        )
         self.imap: imaplib.IMAP4 | None = None
         self._secili: str | None = None
         self._klasor_adlari: dict = {}   # kimlik → sunucu adı
@@ -194,6 +202,55 @@ class ImapIstemci:
                 ) from exc
             return uret(yenilenmis)
 
+    def _saglayici(self) -> str:
+        """Kimlik sağlayıcısı: hesap kaydı öncelikli, alan adı yedeği."""
+        s = (self.hesap.get("saglayici") or "").strip()
+        if s in ("microsoft", "google"):
+            return s
+        if "meb.gov.tr" in (self.gelen_sunucu or ""):
+            return "meb"
+        return microsoft_oturum.saglayici_tespit(self.kullanici) or "google"
+
+    def _yetki_hata_metni(self) -> str:
+        """IMAP kimlik hatasının sağlayıcıya göre açıklaması."""
+        if self._saglayici() == "microsoft":
+            return (
+                "IMAP kimlik doğrulama başarısız. Microsoft, Outlook.com "
+                "hesaplarında uygulama parolasıyla IMAP'a izin vermiyor "
+                "(16 Eylül 2024'ten beri yalnız OAuth2). Hesabı Düzenle → "
+                "Kimlik: Microsoft (OAuth2) seçip yetkilendirin. Ayrıca "
+                "Outlook.com web ayarlarında POP/IMAP erişimi açık olmalı."
+            )
+        if self._saglayici() == "meb":
+            return (
+                "IMAP kimlik doğrulama başarısız. MEB hesaplarında parola "
+                "yerine MEBBİS → Kişisel Bilgiler → Uygulama Şifreleri'nden "
+                "üretilen uygulama kodu kullanılmalı."
+            )
+        return (
+            "IMAP kimlik doğrulama başarısız. Gmail'de parola ile giriş "
+            "kaldırıldı — hesabı Düzenle → Kimlik: Google (OAuth2) seçip "
+            "'Google ile yetkilendir…' ile yetkilendirin."
+        )
+
+    def _smtp_yetki_hata_metni(self) -> str:
+        """SMTP kimlik hatasının sağlayıcıya göre açıklaması."""
+        if self._saglayici() == "microsoft":
+            return (
+                "SMTP kimlik doğrulama başarısız. Microsoft, Outlook.com "
+                "hesaplarında uygulama parolasıyla SMTP'ye izin vermiyor — "
+                "hesabı Microsoft (OAuth2) ile yetkilendirin."
+            )
+        if self._saglayici() == "meb":
+            return (
+                "SMTP kimlik doğrulama başarısız. MEB hesaplarında parola "
+                "yerine MEBBİS uygulama kodu kullanılmalı."
+            )
+        return (
+            "SMTP kimlik doğrulama başarısız. Gmail'de parola ile giriş "
+            "kaldırıldı — hesabı Google (OAuth2) ile yetkilendirin."
+        )
+
     def _yeni_baglanti(self) -> imaplib.IMAP4:
         """Yeni bir IMAP oturumu açar ve giriş yapar; hazır bağlantı döner."""
         if not self.kullanici:
@@ -225,15 +282,15 @@ class ImapIstemci:
             if any(x in metin for x in ("auth", "login", "credential",
                                         "password", "user")):
                 if self.yontem == "oauth2":
+                    ad = ("Microsoft" if self._saglayici() == "microsoft"
+                          else "Google")
                     raise EwsYetkiHatasi(
-                        "Google kimlik doğrulaması başarısız — hesabı "
+                        f"{ad} kimlik doğrulaması başarısız — hesabı "
                         "yeniden yetkilendirmek gerekebilir (Hesaplar → "
-                        "Hesap Düzenle → Google ile yetkilendir)."
+                        f"Hesap Düzenle → {ad} ile yetkilendir)."
                     ) from exc
                 raise EwsYetkiHatasi(
-                    "IMAP kimlik doğrulama başarısız. Gmail için normal parola "
-                    "değil, uygulama parolası kullanılmalı (Google Hesabı → "
-                    "Güvenlik → 2 Adımlı Doğrulama → Uygulama parolaları)."
+                    self._yetki_hata_metni()
                 ) from exc
             raise EwsHata(f"IMAP hatası: {exc}") from exc
         except (OSError, socket.error) as exc:
@@ -242,21 +299,25 @@ class ImapIstemci:
             ) from exc
 
     def _token(self) -> str:
-        """Geçerli Google erişim token'ı (süresi geçtiyse yeniler)."""
+        """Geçerli erişim token'ı (Google ya da Microsoft; süresi geçtiyse yeniler)."""
+        if self._saglayici() == "microsoft":
+            modul = microsoft_oturum
+            ad = "Microsoft"
+        else:
+            modul = google_oturum
+            ad = "Google"
         try:
-            return google_oturum.token_al(
-                self.oauth, tazele_islevi=self.token_sakla
-            )
-        except google_oturum.YetkiHatasi as exc:
+            return modul.token_al(self.oauth, tazele_islevi=self.token_sakla)
+        except modul.YetkiHatasi as exc:
             raise EwsYetkiHatasi(
-                f"Google yetkilendirmesi geçersiz: {exc} — hesabı yeniden "
+                f"{ad} yetkilendirmesi geçersiz: {exc} — hesabı yeniden "
                 "yetkilendirin."
             ) from exc
-        except google_oturum.OturumHatasi as exc:
-            raise EwsHata(f"Google oturumu hatası: {exc}") from exc
+        except modul.OturumHatasi as exc:
+            raise EwsHata(f"{ad} oturumu hatası: {exc}") from exc
 
     def _xoauth2_giris(self, baglanti: imaplib.IMAP4) -> None:
-        """Gmail IMAP'ta SASL XOAUTH2 ile giriş yapar.
+        """IMAP'ta SASL XOAUTH2 ile giriş yapar (Gmail/Outlook ortak).
 
         ÖNEMLİ: `imaplib.authenticate` geri çağrının döndürdüğü ham veriyi
         KENDİSİ base64'ler → buraya **ham** baytlar verilmeli; hazır
@@ -901,9 +962,10 @@ class ImapIstemci:
                 mesaj.add_attachment(icerik, filename=ad)
         self._smtp_gonder(mesaj)
 
-        # Gönderilen klasörüne kopya: Gmail SMTP ile gönderileni kendisi
-        # kaydeder; diğer sunucularda istemci APPEND eder.
-        if "gmail" not in (self.giden_sunucu or "").lower():
+        # Gönderilen klasörüne kopya: Gmail ve Outlook SMTP gönderileni
+        # kendisi kaydeder; diğer sunucularda istemci APPEND eder.
+        giden = (self.giden_sunucu or "").lower()
+        if "gmail" not in giden and "outlook" not in giden:
             try:
                 gonderilen = self._klasor_adi("sentitems")
                 if gonderilen and gonderilen != "sentitems":
@@ -914,7 +976,11 @@ class ImapIstemci:
 
     def _smtp_gonder(self, mesaj: EmailMessage) -> None:
         try:
-            if self.guvenli == "ssl":
+            if self.giden_guvenli == "starttls":
+                sunucu = smtplib.SMTP(self.giden_sunucu, self.giden_port,
+                                      timeout=30)
+                sunucu.starttls()
+            else:
                 sunucu = self._ssl_ile_baglan(
                     self.giden_sunucu, self.giden_port,
                     lambda ctx: smtplib.SMTP_SSL(
@@ -922,10 +988,6 @@ class ImapIstemci:
                         timeout=30, context=ctx,
                     ),
                 )
-            else:
-                sunucu = smtplib.SMTP(self.giden_sunucu, self.giden_port,
-                                      timeout=30)
-                sunucu.starttls()
             with sunucu:
                 if self.yontem == "oauth2":
                     self._smtp_xoauth2(sunucu)
@@ -940,10 +1002,7 @@ class ImapIstemci:
                     ),
                 )
         except smtplib.SMTPAuthenticationError as exc:
-            raise EwsYetkiHatasi(
-                "SMTP kimlik doğrulama başarısız. Gmail için uygulama "
-                "parolası kullanılmalı."
-            ) from exc
+            raise EwsYetkiHatasi(self._smtp_yetki_hata_metni()) from exc
         except smtplib.SMTPException as exc:
             raise EwsHata(f"SMTP hatası: {exc}") from exc
         except (OSError, socket.error) as exc:
@@ -952,7 +1011,7 @@ class ImapIstemci:
             ) from exc
 
     def _smtp_xoauth2(self, sunucu: smtplib.SMTP) -> None:
-        """SMTP'te XOAUTH2 ile giriş yapar (Gmail)."""
+        """SMTP'te XOAUTH2 ile giriş yapar (Gmail/Outlook ortak)."""
         token = self._token()
         ham = google_oturum._xoauth2_dize(self.kullanici, token)
         kod, yanit = sunucu.docmd("AUTH", "XOAUTH2 " + ham)

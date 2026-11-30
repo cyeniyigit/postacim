@@ -3,6 +3,60 @@
 Bu dosya [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/) biçimindedir
 ve proje [SemVer](https://semver.org/lang/tr/) sürümleme kullanır.
 
+## [0.1.44] — 2026-11-30
+
+### Eklenen
+- **Outlook.com desteği (Microsoft OAuth2):** Microsoft 16 Eylül
+  2024'ten beri Outlook.com hesaplarında IMAP/SMTP Basic auth'u
+  (uygulama parolası dahil) kapalı; yalnız OAuth2 kabul ediliyor.
+  - `postacim/microsoft_oturum.py` (yeni): Google akışının Microsoft
+    karşılığı — `consumers` kiracısı uçları, IMAP.AccessAsUser.All +
+    SMTP.Send + offline_access kapsamları, PKCE (S256) + loopback
+    yetkilendirme, token saklama/yenileme. İstemci kimliği
+    (Application/client ID) `~/.config/postacim/microsoft_istemci.json`
+    altına 0600 izinle kaydedilir (client_secret isteğe bağlı).
+  - Hesap penceresi: **"Outlook'a ayarla"** hazır düğmesi (IMAP
+    `outlook.office365.com:993` SSL + SMTP `smtp-mail.outlook.com:587`
+    STARTTLS) ve kimlik yöntemleri arasında **Microsoft (OAuth2)**;
+    yetkilendirme düğmesi sağlayıcıya göre etiketlenir.
+  - `imap.py`: sağlayıcı tespiti (hesap kaydı `saglayici`, yedeği alan
+    adı — outlook/hotmail/live/msn aileleri); XOAUTH2 token kaynağı
+    sağlayıcıya göre; SMTP güvenliği `giden_guvenli` ile IMAP'tan
+    ayrıldı (587 → STARTTLS çıkarımı korunur); Outlook'a giden SMTP
+    kopya APPEND'i atlanır (sunucu gönderileni kendisi kaydeder).
+- **Üst çubukta altın göstergesi:** deprem panelinin solunda
+  alış/satış fiyatı ("🪙 Alış … ₺ / Satış … ₺"); kaynak VPS
+  (`5001/altin/son` ucu), 1 dakikada bir yenilenir; hata durumunda
+  panel eski değeri korur, uygulama sessiz devam eder.
+- **Kimlik listesinde "MEB (uygulama kodu)" öğesi:** seçilince
+  gelen/giden sunucular otomatik dolar (`epostagelen.meb.gov.tr:993`
+  SSL + `epostagiden.meb.gov.tr:465` SSL), parola alanının etiketi
+  "Uygulama kodu:" olur, hesap adı "MEB" önerilir. Kayıtlı MEB hesabı
+  düzenlemede doğrudan MEB kimliğiyle açılır; MEB sunucularında kimlik
+  hatası artık MEBBİS uygulama koduna yönlendirir (Google talimatı
+  değil). "MEB'e ayarla" düğmesi aynı akışa bağlandı.
+- `tests/microsoft_oturum_test.py` (yeni) ve `tests/altin_test.py`
+  (yeni); `hesap_ui_test.py`'a Outlook/altın/Gmail/MEB denetimleri.
+
+### Değiştirilen
+- **Gmail'de eski stil kaldırıldı:** Gmail adreslerinde (gmail.com /
+  googlemail.com) kimlik listesinde artık yalnız **Google (OAuth2)**
+  sunulur; "uygulama parolası" seçeneği Gmail için kaldırıldı. Adres
+  alanına Gmail yazıldığında kimlik otomatik OAuth2'ye kurulur; eski
+  parola yöntemli Gmail kayıtları düzenleme penceresinde OAuth2'ye
+  zorlanır. Yeni hesap penceresi de doğrudan Google (OAuth2) ile
+  açılır. Diğer IMAP hesaplarında uygulama parolası/düz parola yöntemi
+  durmaya devam eder. Gmail kimlik hata metinleri artık OAuth2'ye
+  yönlendirir.
+- **Hazır ayar düğmeleri tek sıra:** "MEB'e ayarla" başa alındı —
+  MEB → Gmail → Outlook yan yana, aralarında boşlukla (önceki
+  düzende MEB alt satırdaydı).
+
+### Testler
+- `microsoft_oturum_test.py`, `altin_test.py`, `hesap_ui_test.py`
+  (Gmail OAuth2 zorlaması, MEB akışı, düğme/kimlik listesi
+  denetimleri); `run_all.sh` 30/30 geçti.
+
 ## [0.1.43] — 2026-11-27
 
 ### Eklenen

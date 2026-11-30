@@ -6,6 +6,7 @@ import base64
 import copy
 import html as html_mod
 import io
+import json
 import os
 import traceback
 import queue
@@ -20,7 +21,7 @@ import webbrowser
 from calendar import monthrange
 from datetime import date, datetime, timedelta, timezone
 from tkinter import font as tkfont, messagebox, ttk
-from tkinter import filedialog
+from tkinter import filedialog, simpledialog
 
 import requests
 
@@ -37,6 +38,7 @@ except ImportError:
 from .config import Ayarlar, KisiDefteri
 from . import dosya_secici
 from . import guncelleme
+from . import altin
 from . import kandilli
 from . import haberler
 from . import meteoroloji
@@ -63,6 +65,7 @@ from .ews import (
 )
 from .govde_denetim import cokme_logla, html_guvenli_mi
 from . import govde_denetim
+from . import microsoft_oturum
 from .imap import ImapIstemci, SIRA
 
 UYGULAMA_ADI = "Postacım"
@@ -479,7 +482,9 @@ class Postacim(tk.Tk):
             self.tk.call("tk", "appname", "postacim")
         except tk.TclError:
             pass
-        self.geometry("1280x820")
+        # 1920x1080 ekranlar için rahat varsayılan (üst çubuk panelleri:
+        # hava + deprem + altın tam genişlikte sığar)
+        self.geometry("1600x900")
         self.minsize(980, 620)
 
         self.ayarlar = Ayarlar()
@@ -1002,6 +1007,16 @@ class Postacim(tk.Tk):
                    self.deprem_ayrinti):
             _w.bind("<Button-1>", lambda _e: self._deprem_pencere())
             _w.configure(cursor="hand2")
+        # Gram altın paneli: deprem panelinin SOLUNA düşer (pack sırası).
+        # GNOME gram-altın eklentisinin veri kaynağı (VPS /altin/son):
+        # 1. satır son alış, 2. satır son satış.
+        self.altin_paneli = ttk.Frame(cubuk)
+        self.altin_paneli.pack(side="right", padx=(12, 0))
+        self.altin_alis = ttk.Label(self.altin_paneli, text="🪙 Alış —")
+        self.altin_alis.pack(anchor="w")
+        self.altin_satis = ttk.Label(
+            self.altin_paneli, text="Satış —", font=(YAZI_TIPİ, 8))
+        self.altin_satis.pack(anchor="w")
 
     def _gövde_kur(self):
         # Posta | Takvim sekmeleri (Evolution gibi tek pencere)
@@ -2793,22 +2808,31 @@ class Postacim(tk.Tk):
             self.yenile()
 
     def _oauth_yeniden_yetkilendir(self, pencere, hesap, sonuc, durum):
-        """Giriş penceresinden Google yetkilendirmesini yeniden çalıştırır.
+        """Giriş penceresinden OAuth2 yetkilendirmesini yeniden çalıştırır.
 
         Tarayıcıda izin akışı arka planda yürür; bittiğinde token hesap
-        kaydına yazılır ve pencere "tamam" ile kapanır (bağlanma devam eder).
+        kaydına yazılır ve pencere "tamam" ile kapanır (bağlanma devam
+        eder). Sağlayıcı hesap kaydından/alan adından belirlenir.
         """
-        from . import google_oturum
-
+        microsoft_mi = (
+            hesap.get("saglayici") == "microsoft"
+            or microsoft_oturum.saglayici_tespit(
+                hesap.get("kullanici", "")) == "microsoft"
+        )
+        modul = microsoft_oturum if microsoft_mi else _google_modul()
         eposta = (hesap.get("kullanici") or "").strip()
-        if not _google_istemci_hazirla(pencere):
+        hazir = (
+            _microsoft_istemci_hazirla(pencere) if microsoft_mi
+            else _google_istemci_hazirla(pencere)
+        )
+        if not hazir:
             return
         durum.configure(text="Tarayıcıda yetkilendirme bekleniyor…")
 
         def is_():
             try:
-                kayit = google_oturum.yetkilendir(eposta, None)
-            except google_oturum.OturumHatasi as exc:
+                kayit = modul.yetkilendir(eposta, None)
+            except modul.OturumHatasi as exc:
                 pencere.after(
                     0, lambda: durum.configure(text=f"Hata: {exc}")
                 )
@@ -2845,6 +2869,12 @@ class Postacim(tk.Tk):
     def _kimlik_penceresi(self, hesap: dict, hata: str | None) -> bool:
         imap_mi = hesap.get("tur") == "imap"
         oauth2_mi = imap_mi and hesap.get("yontem") == "oauth2"
+        microsoft_mi = oauth2_mi and (
+            hesap.get("saglayici") == "microsoft"
+            or microsoft_oturum.saglayici_tespit(
+                hesap.get("kullanici", "")) == "microsoft"
+        )
+        saglayici_ad = "Microsoft" if microsoft_mi else "Google"
         # Pencere zemini temaya uysun (koyu temalarda gri kalmaması için)
         arka, on = self._tema_renkleri()
         pencere = tk.Toplevel(self)
@@ -2864,9 +2894,10 @@ class Postacim(tk.Tk):
             satir = 1
         if oauth2_mi:
             yardim = (
-                "Bu hesap Google (OAuth2) ile bağlıdır. Token'ın süresi\n"
-                "geçti ya da yetki iptal edildi — düğmeyle yeniden\n"
-                "yetkilendirin (tarayıcıda tek izin, parola gerekmez)."
+                f"Bu hesap {saglayici_ad} (OAuth2) ile bağlıdır. Token'ın "
+                "süresi\ngeçti ya da yetki iptal edildi — düğmeyle "
+                "yeniden\nyetkilendirin (tarayıcıda tek izin, parola "
+                "gerekmez)."
             )
         elif imap_mi:
             yardim = (
@@ -2891,7 +2922,7 @@ class Postacim(tk.Tk):
             # OAuth2: parola alanları yok — yeniden yetkilendirme düğmesi
             durum = ttk.Label(pencere, text="")
             yetkilendir_dugme = ttk.Button(
-                pencere, text="Google ile yetkilendir…",
+                pencere, text=f"{saglayici_ad} ile yetkilendir…",
                 command=lambda: self._oauth_yeniden_yetkilendir(
                     pencere, hesap, sonuc, durum
                 ),
@@ -3227,6 +3258,11 @@ class Postacim(tk.Tk):
         elif tur == "deprem_hata":
             # Sessiz: deprem verisi açılışı engellememeli; panel nötr kalır
             self.durum.set(f"Deprem verisi alınamadı: {veri[2]}")
+        elif tur == "altin":
+            self._altin_uygula(veri[1])
+        elif tur == "altin_hata":
+            # Sessiz: altın verisi açılışı engellememeli; panel nötr kalır
+            self.durum.set(f"Altın fiyatları alınamadı: {veri[2]}")
         elif tur == "haberler":
             self._haberler_uygula(veri[1], veri[2])
         elif tur == "haber_hata":
@@ -3339,6 +3375,8 @@ class Postacim(tk.Tk):
         self.after(1500, self._hava_yenile)
         # Kandilli deprem göstergesi: 5 dk'da bir (hava ile çakışmasın)
         self.after(3500, self._deprem_yenile)
+        # Gram altın göstergesi: 1 dk'da bir (gram-altin eklentisiyle aynı)
+        self.after(5000, self._altin_yenile)
         # Karşılama, klasör listesi gelmezse de birkaç saniyede kapansın
         self.after(4000, self._karsilama_kapat)
 
@@ -3674,6 +3712,37 @@ class Postacim(tk.Tk):
                     image=simge, compound="left",
                     text="Deprem yok", foreground="#777777")
                 self.deprem_ayrinti.configure(text="bugün kayıt yok")
+        except tk.TclError:
+            pass
+
+    def _altin_yenile(self):
+        """Gram altın son fiyatları çeker; 1 dakikada bir yeniler."""
+        threading.Thread(
+            target=self._arka_plan, args=(self._altin_cek,), daemon=True
+        ).start()
+        try:
+            self.after(60 * 1000, self._altin_yenile)
+        except tk.TclError:
+            pass
+
+    def _altin_cek(self):
+        """VPS'ten son fiyatları çeker; hata açılış/oturumu bozmamalı."""
+        try:
+            return ("altin", altin.son_fiyatlar())
+        except Exception as exc:
+            return ("altin_hata", None, f"{type(exc).__name__}: {exc}")
+
+    def _altin_uygula(self, fiyatlar):
+        """Çekilen fiyatları panele yazar; hatada eski değer kalır."""
+        try:
+            if not (getattr(self, "altin_paneli", None) and
+                    self.altin_paneli.winfo_exists()):
+                return
+            if fiyatlar:
+                self.altin_alis.configure(
+                    text=f"🪙 Alış {altin.fiyat_metni(fiyatlar.get('alis'))}")
+                self.altin_satis.configure(
+                    text=f"Satış {altin.fiyat_metni(fiyatlar.get('satis'))}")
         except tk.TclError:
             pass
 
@@ -6764,6 +6833,72 @@ def _hesap_kimlik_tam(hesap: dict) -> bool:
     return bool(hesap.get("kullanici") and hesap.get("parola"))
 
 
+def _google_modul():
+    """google_oturum modülünü döndürür (geç içe aktarma — ui.py üstü temiz)."""
+    from . import google_oturum
+    return google_oturum
+
+
+GOOGLE_ETKI_ALANLARI = ("gmail.com", "googlemail.com")
+
+
+def _google_epostasi(eposta: str) -> bool:
+    """Adres bir Google (Gmail) adresi mi? (alan adına bakar)"""
+    alan = (eposta or "").rsplit("@", 1)[-1].lower().strip()
+    if not alan:
+        return False
+    return any(
+        alan == etki or alan.endswith("." + etki)
+        for etki in GOOGLE_ETKI_ALANLARI
+    )
+
+
+def _microsoft_istemci_hazirla(parent) -> bool:
+    """Microsoft istemci kimliğini sağlar; yoksa kullanıcıdan ister.
+
+    Azure portalındaki uygulama kaydının **Application (client) ID**
+    değeri istenir (bir kez) ve `~/.config/postacim/
+    microsoft_istemci.json` altına 0600 izinle yazılır (depoya girmez).
+    JSON metni yapıştırılırsa (client_id/client_secret içeren) onun da
+    içinden okunur.
+    """
+    from . import microsoft_oturum as modul
+
+    try:
+        modul.istemci_yukle()
+        return True
+    except modul.OturumHatasi:
+        pass
+    messagebox.showinfo(
+        "Microsoft istemci kimliği",
+        "Azure portalındaki uygulama kaydınızın Application (client) ID\n"
+        "değerini yapıştırın. (Bir kez istenir; yerel ayar klasörüne\n"
+        "0600 izinle kaydedilir.)",
+        parent=parent,
+    )
+    metin = simpledialog.askstring(
+        "Microsoft istemci kimliği",
+        "Application (client) ID:",
+        parent=parent,
+    )
+    if not metin:
+        return False
+    metin = metin.strip()
+    if metin.startswith("{"):
+        try:
+            modul.istemci_kaydet(json.loads(metin))
+            return True
+        except (ValueError, modul.OturumHatasi) as exc:
+            messagebox.showerror("İstemci kimliği", str(exc), parent=parent)
+            return False
+    try:
+        modul.istemci_kaydet({"client_id": metin})
+        return True
+    except modul.OturumHatasi as exc:
+        messagebox.showerror("İstemci kimliği", str(exc), parent=parent)
+        return False
+
+
 def _google_istemci_hazirla(parent) -> bool:
     """Google istemci kimliğini sağlar; yoksa kullanıcıdan JSON seçtirir.
 
@@ -6803,7 +6938,8 @@ class HesapPenceresi(tk.Toplevel):
     """Hesap ekleme/düzenleme penceresi (Kurum EWS veya Gmail/IMAP).
 
     Gmail için hazır ayar vardır: IMAP `imap.gmail.com:993`,
-    SMTP `smtp.gmail.com:465`; erişim uygulama parolası ile yapılır.
+    SMTP `smtp.gmail.com:465`; erişim yalnız Google (OAuth2) ile
+    yapılır (eski stil uygulama parolası kaldırıldı).
     """
 
     def __init__(self, ana: "Postacim", hesap: dict | None = None):
@@ -6937,11 +7073,18 @@ class HesapPenceresi(tk.Toplevel):
         ttk.Label(self.imap_cerceve, text="Kimlik:").grid(
             row=1, column=0, sticky="w"
         )
-        ttk.Combobox(
+        self.kimlik_kutu = ttk.Combobox(
             self.imap_cerceve, textvariable=self.kimlik_var, state="readonly",
-            values=("Uygulama parolası", "Google (OAuth2)"), width=28,
-        ).grid(row=1, column=1, padx=6, pady=3, sticky="we")
+            values=("Uygulama parolası", "Google (OAuth2)",
+                    "Microsoft (OAuth2)"), width=28,
+        )
+        self.kimlik_kutu.grid(row=1, column=1, padx=6, pady=3, sticky="we")
         self.kimlik_var.trace_add("write", lambda *_: self._kimlik_goster())
+        # Gmail adresinde eski stil (uygulama parolası) sunulmaz: yalnız
+        # Google (OAuth2). Adres yazıldıkça/okundukça liste güncellenir.
+        self.eposta_var.trace_add(
+            "write", lambda *_: self._kimlik_degerlerini_guncelle()
+        )
         self.parola_etiket = ttk.Label(self.imap_cerceve,
                                        text="Uygulama parolası:")
         self.parola_etiket.grid(row=2, column=0, sticky="w")
@@ -6949,13 +7092,14 @@ class HesapPenceresi(tk.Toplevel):
                                       textvariable=self.parola_var, show="•",
                                       width=32)
         self.parola_giris.grid(row=2, column=1, padx=6, pady=3, sticky="we")
-        # OAuth2: yetkilendirme düğmesi + durum
+        # OAuth2: yetkilendirme düğmesi + durum (etiket sağlayıcıya göre)
         self.oauth_cerceve = ttk.Frame(self.imap_cerceve)
         self.oauth_cerceve.grid(row=2, column=1, padx=6, pady=3, sticky="we")
-        ttk.Button(
+        self.oauth_dugme = ttk.Button(
             self.oauth_cerceve, text="Google ile yetkilendir…",
             command=self._oauth_yetkilendir,
-        ).pack(side="left")
+        )
+        self.oauth_dugme.pack(side="left")
         self.oauth_durum = ttk.Label(self.oauth_cerceve, text="")
         self.oauth_durum.pack(side="left", padx=(8, 0))
         ttk.Label(self.imap_cerceve, text="Gelen sunucu:").grid(
@@ -6978,13 +7122,20 @@ class HesapPenceresi(tk.Toplevel):
         ttk.Entry(gid, textvariable=self.giden_port_var, width=6).pack(
             side="left", padx=(4, 0)
         )
-        gmail_dugme = ttk.Button(
-            self.imap_cerceve, text="Gmail'e ayarla", command=self._gmail_ayarla
-        )
-        gmail_dugme.grid(row=5, column=0, sticky="w", pady=(6, 0))
+        # Hazır ayar düğmeleri: tek sıra, soldan MEB → Gmail → Outlook
+        ayar_dugmeleri = ttk.Frame(self.imap_cerceve)
+        ayar_dugmeleri.grid(row=5, column=0, columnspan=2, sticky="w",
+                            pady=(6, 0))
         ttk.Button(
-            self.imap_cerceve, text="MEB'e ayarla", command=self._meb_ayarla,
-        ).grid(row=5, column=1, sticky="w", padx=(0, 0), pady=(6, 0))
+            ayar_dugmeleri, text="MEB'e ayarla", command=self._meb_ayarla,
+        ).pack(side="left")
+        ttk.Button(
+            ayar_dugmeleri, text="Gmail'e ayarla", command=self._gmail_ayarla
+        ).pack(side="left", padx=(8, 0))
+        ttk.Button(
+            ayar_dugmeleri, text="Outlook'a ayarla",
+            command=self._outlook_ayarla,
+        ).pack(side="left", padx=(8, 0))
         satir += 1
 
         # Yardım metni (türe göre değişir)
@@ -7008,25 +7159,75 @@ class HesapPenceresi(tk.Toplevel):
         # Kimlik yöntemi (imap): kayıttan ya da varsayılana kur
         if (self.hesap or {}).get("tur") == "imap" \
                 and self.hesap.get("yontem") == "oauth2":
+            saglayici = self.hesap.get("saglayici") \
+                or microsoft_oturum.saglayici_tespit(
+                    self.hesap.get("kullanici", ""))
+            self.kimlik_var.set(
+                "Microsoft (OAuth2)" if saglayici == "microsoft"
+                else "Google (OAuth2)"
+            )
+        elif (self.hesap or {}).get("tur") == "imap" \
+                and "meb.gov.tr" in (self.hesap.get("gelen_sunucu") or ""):
+            # MEB hesabı: kimlik listesinde MEB öğesi öne çıkar
+            self.kimlik_var.set("MEB (uygulama kodu)")
+        elif (self.hesap or {}).get("tur") == "imap" \
+                and _google_epostasi(self.hesap.get("kullanici", "")):
+            # Gmail'de eski stil (uygulama parolası) kaldırıldı: eski
+            # parola yöntemli kayıtlar da düzenlemede OAuth2'ye zorlanır
+            self.kimlik_var.set("Google (OAuth2)")
+        elif self.hesap is None:
+            # Yeni hesap: varsayılan sunucular Gmail'dir (imap.gmail.com);
+            # eski stil yerine doğrudan Google (OAuth2) önerilir. Google
+            # dışı adreste liste genişler, MEB düğmesi parola yöntemini kurar.
             self.kimlik_var.set("Google (OAuth2)")
         else:
             self.kimlik_var.set("Uygulama parolası")
+        self._kimlik_degerlerini_guncelle()
         self._oauth_durum_guncelle()
         self._tur_goster()
 
     # -------------------------------------------------------- oauth2 akışı
 
+    def _kimlik_degerlerini_guncelle(self):
+        """Kimlik listesini e-posta adresine göre kurar.
+
+        Google adreslerinde (gmail.com/googlemail.com) eski stil
+        (uygulama parolası) kaldırıldı — yalnız Google (OAuth2) sunulur
+        ve seçim ona zorlanır. Diğer adreslerde dört yöntem vardır.
+        """
+        if _google_epostasi(self.eposta_var.get()):
+            self.kimlik_kutu.configure(values=("Google (OAuth2)",))
+            if self.kimlik_var.get() != "Google (OAuth2)":
+                self.kimlik_var.set("Google (OAuth2)")
+        else:
+            self.kimlik_kutu.configure(values=(
+                "Uygulama parolası", "Google (OAuth2)", "Microsoft (OAuth2)",
+                "MEB (uygulama kodu)",
+            ))
+
     def _kimlik_goster(self):
         """Seçili kimlik yöntemine göre alanları gösterir/gizler."""
-        oauth = "OAuth2" in (self.kimlik_var.get() or "")
+        kimlik = self.kimlik_var.get() or ""
+        oauth = "OAuth2" in kimlik
         if oauth:
             self.parola_etiket.grid_remove()
             self.parola_giris.grid_remove()
             self.oauth_cerceve.grid()
+            self.oauth_dugme.configure(
+                text=("Microsoft ile yetkilendir…"
+                      if "Microsoft" in kimlik
+                      else "Google ile yetkilendir…")
+            )
         else:
             self.oauth_cerceve.grid_remove()
             self.parola_etiket.grid()
             self.parola_giris.grid()
+        # MEB seçimi: sunucuları otomatik doldur, etiketi "uygulama kodu" yap
+        if "MEB" in kimlik:
+            self.parola_etiket.configure(text="Uygulama kodu:")
+            self._meb_sunucu_doldur()
+        else:
+            self.parola_etiket.configure(text="Uygulama parolası:")
         # Yardım metni yönteme göre değişir
         self._tur_goster()
 
@@ -7036,25 +7237,34 @@ class HesapPenceresi(tk.Toplevel):
         )
 
     def _oauth_yetkilendir(self):
-        """Tarayıcıda Google yetkilendirmesini çalıştırır (arka planda)."""
-        from . import google_oturum
+        """Tarayıcıda OAuth2 yetkilendirmesini çalıştırır (arka planda).
 
+        Sağlayıcı kimlik seçiminden gelir: Google (OAuth2) ya da
+        Microsoft (OAuth2).
+        """
         eposta = self.eposta_var.get().strip()
         if not eposta or "@" not in eposta:
             messagebox.showwarning(
                 "Eksik alan", "Önce e-posta adresini girin.", parent=self
             )
             return
-        if not _google_istemci_hazirla(self):
-            return
+        microsoft_mi = "Microsoft" in (self.kimlik_var.get() or "")
+        if microsoft_mi:
+            modul = microsoft_oturum
+            if not _microsoft_istemci_hazirla(self):
+                return
+        else:
+            modul = _google_modul()
+            if not _google_istemci_hazirla(self):
+                return
         self.oauth_durum.configure(
             text="Tarayıcıda yetkilendirme bekleniyor…"
         )
 
         def is_():
             try:
-                kayit = google_oturum.yetkilendir(eposta, None)
-            except google_oturum.OturumHatasi as exc:
+                kayit = modul.yetkilendir(eposta, None)
+            except modul.OturumHatasi as exc:
                 self.after(0, lambda: self._oauth_sonuc(None, str(exc)))
                 return
             self.after(0, lambda: self._oauth_sonuc(kayit, ""))
@@ -7088,7 +7298,20 @@ class HesapPenceresi(tk.Toplevel):
         else:
             self.ews_cerceve.grid_remove()
             self.imap_cerceve.grid()
-            if "OAuth2" in (self.kimlik_var.get() or ""):
+            kimlik = self.kimlik_var.get() or ""
+            if "Microsoft" in kimlik:
+                self.yardim_etiket.configure(
+                    text=(
+                        "Microsoft (OAuth2): Outlook.com'da Basic auth\n"
+                        "kapalıdır — uygulama parolası çalışmaz; yalnız\n"
+                        "OAuth2 kabul edilir. 'Microsoft ile yetkilendir…'\n"
+                        "tarayıcıda bir kez giriş ister. İstemci kimliği\n"
+                        "(Application/client ID) Azure portalındaki\n"
+                        "uygulama kaydınızdan bir kez istenir. Outlook.com\n"
+                        "web ayarlarında POP/IMAP erişimi açık olmalı."
+                    )
+                )
+            elif "OAuth2" in kimlik:
                 self.yardim_etiket.configure(
                     text=(
                         "Google (OAuth2): 'Google ile yetkilendir…' düğmesi\n"
@@ -7097,20 +7320,28 @@ class HesapPenceresi(tk.Toplevel):
                         "dosyasından istenir (bir kez)."
                     )
                 )
+            elif "MEB" in kimlik:
+                self.yardim_etiket.configure(
+                    text=(
+                        "MEB (uygulama kodu): sunucular otomatik dolduruldu.\n"
+                        "Parola yerine MEBBİS → Kişisel Bilgiler →\n"
+                        "Uygulama Şifreleri'nden üretilen uygulama kodu girilir."
+                    )
+                )
             else:
                 self.yardim_etiket.configure(
                     text=(
-                        "Gmail: Google Hesabı → Güvenlik → 2 Adımlı Doğrulama\n"
-                        "açıkken 16 haneli uygulama parolası oluşturun ve buraya\n"
-                        "yazın. Gmail'de IMAP etkinleştirilmiş olmalıdır\n"
-                        "(Ayarlar → Tüm Ayarlar → Yönlendirme ve POP/IMAP).\n"
-                        "MEB: parola yerine MEBBİS → Kişisel Bilgiler →\n"
-                        "Uygulama Şifreleri'nden üretilen uygulama kodu girilir."
+                        "IMAP: sunucunun istediği parola ya da uygulama\n"
+                        "parolası girilir."
                     )
                 )
 
     def _gmail_ayarla(self):
-        """Gmail için hazır sunucu ayarlarını doldurur."""
+        """Gmail için hazır sunucu ayarlarını doldurur.
+
+        Gmail'de eski stil (uygulama parolası) kaldırıldı: kimlik
+        yöntemi doğrudan Google (OAuth2)'ye kurulur.
+        """
         self.tur_degisken.set("imap")
         if not self.ad_var.get().strip():
             self.ad_var.set("Gmail")
@@ -7118,24 +7349,51 @@ class HesapPenceresi(tk.Toplevel):
         self.gelen_port_var.set("993")
         self.giden_var.set("smtp.gmail.com")
         self.giden_port_var.set("465")
+        self.kimlik_var.set("Google (OAuth2)")
         self._tur_goster()
 
-    def _meb_ayarla(self):
-        """MEB kurumsal e-posta için hazır sunucu ayarlarını doldurur.
+    def _outlook_ayarla(self):
+        """Outlook.com için hazır sunucu ayarlarını doldurur.
+
+        Microsoft'un belgelenmiş Outlook.com ayarları: IMAP
+        `outlook.office365.com:993` (SSL/TLS), SMTP
+        `smtp-mail.outlook.com:587` (STARTTLS); kimlik yalnız
+        OAuth2'dir (Basic auth 16 Eylül 2024'ten beri kapalı).
+        """
+        self.tur_degisken.set("imap")
+        if not self.ad_var.get().strip():
+            self.ad_var.set("Outlook")
+        self.gelen_var.set("outlook.office365.com")
+        self.gelen_port_var.set("993")
+        self.giden_var.set("smtp-mail.outlook.com")
+        self.giden_port_var.set("587")
+        self.kimlik_var.set("Microsoft (OAuth2)")
+        self._tur_goster()
+
+    def _meb_sunucu_doldur(self):
+        """MEB sunucu ayarlarını doldurur (kimlik listesi + hazır düğme).
 
         meb.gov.tr (merkez/İL/İlçe) sistemi TÜBİTAK BİLGEM'in Milli
         E-Posta Sistemi'dir: IMAP `epostagelen.meb.gov.tr:993`,
-        SMTP `epostagiden.meb.gov.tr:465` (SSL). Parola yerine MEBBİS
-        → Kişisel Bilgiler → Uygulama Şifreleri'nden üretilen
-        **uygulama kodu** kullanılır.
+        SMTP `epostagiden.meb.gov.tr:465` (SSL).
         """
-        self.tur_degisken.set("imap")
         if not self.ad_var.get().strip():
             self.ad_var.set("MEB")
         self.gelen_var.set("epostagelen.meb.gov.tr")
         self.gelen_port_var.set("993")
         self.giden_var.set("epostagiden.meb.gov.tr")
         self.giden_port_var.set("465")
+
+    def _meb_ayarla(self):
+        """MEB kurumsal e-posta için hazır sunucu ayarlarını doldurur.
+
+        Parola yerine MEBBİS → Kişisel Bilgiler → Uygulama
+        Şifreleri'nden üretilen **uygulama kodu** kullanılır; kimlik
+        yöntemi "MEB (uygulama kodu)"na kurulur.
+        """
+        self.tur_degisken.set("imap")
+        self._meb_sunucu_doldur()
+        self.kimlik_var.set("MEB (uygulama kodu)")
         self._tur_goster()
 
     # ------------------------------------------------------------------ kaydet
@@ -7208,17 +7466,32 @@ class HesapPenceresi(tk.Toplevel):
                 "giden_sunucu": self.giden_var.get().strip() or "smtp.gmail.com",
                 "giden_port": giden_port,
                 "guvenli": "ssl",
+                # SMTP güvenliği portla uyumlu: 587 = STARTTLS (Outlook),
+                # 465 = SSL (Gmail).
+                "giden_guvenli": "starttls" if giden_port == 587 else "ssl",
             }
-            # Kimlik yöntemi
-            if "OAuth2" in (self.kimlik_var.get() or ""):
+            # Kimlik yöntemi (Google adreslerinde eski stil kaldırıldı:
+            # yalnız OAuth2 kabul edilir)
+            google_mi = _google_epostasi(eposta)
+            if "OAuth2" in (self.kimlik_var.get() or "") or google_mi:
+                if "Microsoft" in (self.kimlik_var.get() or ""):
+                    alanlar["saglayici"] = "microsoft"
                 if not self._oauth_kayit:
-                    messagebox.showwarning(
-                        "Yetkilendirme yok",
-                        "Google yetkilendirmesi yapılmadı — 'Google ile "
-                        "yetkilendir…' düğmesini kullanın ya da uygulama "
-                        "parolası yöntemini seçin.",
-                        parent=self,
-                    )
+                    if google_mi:
+                        messagebox.showwarning(
+                            "Yetkilendirme yok",
+                            "Yetkilendirme yapılmadı — 'Google ile "
+                            "yetkilendir…' düğmesini kullanın.",
+                            parent=self,
+                        )
+                    else:
+                        messagebox.showwarning(
+                            "Yetkilendirme yok",
+                            "Yetkilendirme yapılmadı — 'Google/Microsoft ile "
+                            "yetkilendir…' düğmesini kullanın ya da uygulama "
+                            "parolası yöntemini seçin.",
+                            parent=self,
+                        )
                     return
                 alanlar["yontem"] = "oauth2"
                 alanlar["oauth"] = self._oauth_kayit

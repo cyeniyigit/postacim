@@ -2447,3 +2447,103 @@ değiştirebilmeliyim"
   A+ (kayıt + uygulama), alt sınır — 60 denetim; `run_all.sh` 29/29
   geçti.
 - Yerel kopyaya uygulandı (build temizliğiyle, sürüm sabit — kural 10).
+
+## Üst çubuğa gram altın göstergesi (2026-11-27)
+
+**Talep:** "postacim da deprem bilgisinin gösterildiği yerin sol
+tarafına altının en son alış ve satış fiyatı nı yazalım"
+
+### Değişiklikler (`altin.py` yeni, `ui.py`, `tests/run_all.sh`)
+- **`postacim/altin.py` (yeni):** VPS uç noktası
+  (82.29.178.216:5001/altin/son — gnome gram-altın eklentisinin
+  kaynağı); `son_fiyatlar()` (alis/satis doğrulaması) +
+  `fiyat_metni()` (tr-TR binlik ayracı, bozuk değerde "—").
+- **Üst çubuk:** altın paneli deprem panelinin SOLUNDA; kısa metin
+  (kullanıcı kararı): 1. satır "🪙 5.956,51 ₺", 2. satır
+  "Satış 5.957,44 ₺" (font 8). 1 dk'da bir yeniler (eklentiyle aynı);
+  hata sessiz (panel eski değeri korur, durum çubuğuna yazar).
+- **Yer sorunları (ölçülerek çözüldü):** 1280px'te panel 39px'e
+  sıkışıyordu — arama kutusu 32→26, kapsam combobox 13→10 (kullanıcı
+  kararı) yetmedi; pencere varsayılanı 1280x820 → 1340x820 (kullanıcı
+  kararı). Ölçüm: altın 88p, deprem 215p, hava 155p — hiçbiri kırpılmıyor.
+- **`tests/altin_test.py` (yeni):** fiyat_metni + son_fiyatlar
+  (sahte yanıt/hata) + panel konumu/akışı — 18 denetim; `run_all.sh`
+  29/29 geçti (run_all.sh'a altin_test eklendi).
+- Yerel kopyaya uygulandı (build temizliğiyle, sürüm sabit — kural 10).
+  Önizleme: ~/altin-onizleme-ustcubuk.png (Xvfb, canlı VPS verisi).
+
+### Revizyon — panelin genişletilmesi (aynı gün)
+- Kullanıcı: "altın kontrolünü çok dar yapmışsın; tüm makinalar
+  zaten 1920x1080 çözünürlükte" → kısa metin geri alındı, arama
+  kutuları (32/13) ve altın paneli tam metne döndü; pencere
+  varsayılanı 1600x900 (1080p ekranlar için).
+- Ölçüm (1920x1080 Xvfb, canlı veri): altın 115p, deprem 222p,
+  hava 163p — hiçbiri kırpılmıyor, sola ~450p boşluk kalıyor.
+- tests/altin_test.py'a genişlik denetimi (≥110p) eklendi
+  (not: configure() sonrası update() olmadan winfo_width() eski
+  değeri veriyor — test bunu öğretti); run_all.sh 29/29 geçti.
+  Yerel kopyaya uygulandı. Önizleme yenilendi.
+
+## Oturum (2026-11-27) — Outlook.com (Microsoft OAuth2) desteği
+- ~/hata.png teşhisi: outlook.com.tr hesabında IMAP kimlik reddi.
+  Kök neden: Microsoft 16.09.2024'ten beri Outlook.com'da Basic auth
+  (uygulama parolası dahil) kapalı — yalnız OAuth2; ayrıca hesap
+  penceresi varsayılanları Gmail sunucularıydı, hata metni Gmail'e
+  özeldi. Canlı doğrulama: outlook.office365.com AUTH=XOAUTH2 +
+  LOGINDISABLED duyuruyor.
+- Uygulama: microsoft_oturum.py (yeni) + imap.py sağlayıcı katmanı +
+  ui.py "Outlook'a ayarla" / "Microsoft (OAuth2)" / sağlayıcıya göre
+  yetkilendirme-hata metinleri. tests/microsoft_oturum_test.py (26) +
+  hesap_ui_test eklentileri; run_all.sh 30/30 geçti.
+- Yerel kopyaya uygulandı (sürüm 0.1.43 değişmedi — kural 10);
+  CHANGELOG 0.1.43'e işlendi; istekler.md kaydı tamamlandı.
+  Önizleme: ~/outlook-onizleme.png — onay + "github push" bekliyor.
+  Bekleyen kullanıcı adımı: Azure uygulama kaydı (client ID).
+
+## Oturum 2026-11-30 — Gmail'de eski stil (uygulama parolası) kaldırıldı
+- İstek: "google a bağlanma şeklinde eski stili kaldıralım" — kapsam
+  kullanıcıyla netleşti: Gmail'de yalnız Google (OAuth2); diğer IMAP
+  hesaplarında uygulama parolası dursun. (Takvim eski CalDAV ucu kapsam dışı.)
+- ui.py: `_google_epostasi()` yardımcı (gmail.com/googlemail.com alanları);
+  kimlik combobox'ı `self.kimlik_kutu` olarak tutuluyor + `_kimlik_degerlerini_
+  guncelle()` — Gmail adresinde liste ("Google (OAuth2)",)'e iner ve seçim
+  zorla OAuth2'ye kurulur (eposta_var trace'i ile canlı). Yükleme yolunda eski
+  "parola" yöntemli Gmail kayıtları da OAuth2'ye zorlanır. `_gmail_ayarla`
+  kimliği doğrudan Google (OAuth2) kurar. `_kaydet` Google adresinde oauth2
+  yoluna zorlar (oauth kaydı yoksa Gmail'e özgü uyarı). Yardım metninden
+  Gmail uygulama parolası talimatı çıkarıldı (MEB talimatı duruyor).
+- imap.py: Gmail IMAP/SMTP yetki hata metinleri artık "parola ile giriş
+  kaldırıldı — Google (OAuth2) ile yetkilendirin" diyor.
+- Testler: hesap_ui_test'e 5 yeni kontrol (liste daralması, zorlama, eski
+  kaydın zorlanması, Google dışı adreste listenin korunması, parola
+  kaydedilmemesi); microsoft_oturum_test'in Gmail hata metni denetimi yeni
+  davranışa güncellendi. run_all.sh 30/30 geçti.
+- Önizleme: ~/gmail-oauth2-onizleme.png (Gmail: yalnız OAuth2) +
+  ~/diger-imap-onizleme.png (uygulama parolası duruyor) — Xvfb'de çekildi.
+- Yerel kopyaya uygulandı (sürüm değişmedi — kural 10); istekler.md kaydı
+  yapıldı. Onay + "github push" bekliyor.
+
+## Oturum 2026-11-30 (devam) — yeni hesapta varsayılan kimlik OAuth2
+- Kullanıcı ekranı (~/hesap.png): yeni hesap penceresinde e-posta boşken
+  kimlik "Uygulama parolası" başlıyordu (varsayılan sunucular Gmail olduğu
+  hâlde). Düzeltme: yeni hesapta varsayılan kimlik doğrudan "Google
+  (OAuth2)"; _meb_ayarla kimliği açıkça "Uygulama parolası" kurar (MEB
+  akışı etkilenmesin). Google dışı adreste üç yöntemli liste yine çıkıyor.
+- Testler: run_all.sh 30/30. Önizleme: ~/hesap-yeni-onizleme.png.
+- Yerel kopyaya uygulandı (sürüm değişmedi — kural 10).
+
+## Oturum 2026-11-30 (devam 2) — MEB kimlik öğesi + düğme düzeni
+- Kimlik listesine "MEB (uygulama kodu)" eklendi (Google dışı adreslerde
+  4 öğe); seçilince sunucular otomatik doluyor (epostagelen/epostagiden
+  .meb.gov.tr, 993/465), parola etiketi "Uygulama kodu:" oluyor, hesap
+  adı "MEB" öneriliyor. _meb_ayarla artık aynı _meb_sunucu_doldur()
+  üzerinden çalışıyor ve aynı kimliğe kuruyor. Kayıtlı MEB hesabı
+  (gelen_sunucu meb.gov.tr) düzenlemede MEB kimliğiyle açılıyor.
+- imap.py: _saglayici meb.gov.tr sunucusunu "meb" olarak tespit ediyor;
+  IMAP/SMTP yetki hata metinleri MEB'de uygulama koduna yönlendiriyor.
+- Hazır ayar düğmeleri tek sıraya alındı: MEB → Gmail → Outlook
+  (aralarında 8px boşluk; önceki düzen iki satırdı, MEB en altta).
+- Testler: hesap_ui_test 9 yeni MEB kontrolü, microsoft_oturum_test'e
+  meb hata metni denetimi; run_all.sh tam tur 30/30 (arka plan log:
+  /tmp/opencode/run_all_son.log). Kurulu kopya güncellendi (sürüm
+  değişmedi — kural 10). Önizleme: ~/meb-onizleme.png.
