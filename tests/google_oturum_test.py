@@ -81,10 +81,32 @@ class IstemciTest(unittest.TestCase):
         self.assertEqual(okunan["client_id"], "d")
 
     def test_oku_yok(self):
-        with self.assertRaises(google_oturum.OturumHatasi):
-            google_oturum.istemci_yukle(
+        # Gömülü istemci boşken dosya yokluğu hata verir
+        eski = dict(google_oturum.GOMULU_ISTEMCI)
+        google_oturum.GOMULU_ISTEMCI["client_id"] = ""
+        google_oturum.GOMULU_ISTEMCI["client_secret"] = ""
+        try:
+            with self.assertRaises(google_oturum.OturumHatasi):
+                google_oturum.istemci_yukle(
+                    os.path.join(self.dizin, "yok.json")
+                )
+        finally:
+            google_oturum.GOMULU_ISTEMCI.update(eski)
+
+    def test_gomulu_istemci_yedek(self):
+        # Dosya yoksa gömülü istemci kullanılır (Google Cloud kurulumu
+        # gerekmeden OAuth çalışsın diye)
+        eski = dict(google_oturum.GOMULU_ISTEMCI)
+        google_oturum.GOMULU_ISTEMCI["client_id"] = "gomulu-cid"
+        google_oturum.GOMULU_ISTEMCI["client_secret"] = "gomulu-gizli"
+        try:
+            okunan = google_oturum.istemci_yukle(
                 os.path.join(self.dizin, "yok.json")
             )
+            self.assertEqual(okunan["client_id"], "gomulu-cid")
+            self.assertEqual(okunan["client_secret"], "gomulu-gizli")
+        finally:
+            google_oturum.GOMULU_ISTEMCI.update(eski)
 
 
 class TazelemeTest(unittest.TestCase):

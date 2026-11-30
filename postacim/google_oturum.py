@@ -52,6 +52,16 @@ ISTEMCI_DOSYA = os.path.join(
     os.path.expanduser("~"), ".config", "postacim", "google_istemci.json"
 )
 
+# Postacım'ın gömülü Google OAuth istemcisi (masaüstü uygulaması).
+# Dosya yoksa bu kimlik kullanılır — kullanıcı Google Cloud kurulumu
+# yapmak zorunda kalmasın (Thunderbird/Evolution'ın yaptığı gibi).
+# Doldurulması "github push" öncesi tek seferlik Google Cloud kaydıyla
+# yapılır; boşken istemci dosyası sorulmaya devam eder.
+GOMULU_ISTEMCI = {
+    "client_id": "",
+    "client_secret": "",
+}
+
 
 class OturumHatasi(Exception):
     """OAuth2 akışı başarısız."""
@@ -66,17 +76,24 @@ class YetkiHatasi(OturumHatasi):
 def istemci_yukle(yol: str = ISTEMCI_DOSYA) -> dict:
     """İstemci kimliğini (client_id, client_secret) okur.
 
-    Google'ın indirilen JSON biçimi (`installed` ya da `web` altındaki) ve
-    düz `{"client_id": ..., "client_secret": ...}` biçimi kabul edilir.
+    Önce kullanıcının dosyası denenir (Google'ın indirilen JSON biçimi
+    `installed`/`web` altı ya da düz sözlük); dosya yoksa **gömülü
+    istemci** (`GOMULU_ISTEMCI`) kullanılır — böylece Google Cloud
+    kurulumu gerekmez.
     """
     try:
         with open(yol, "r", encoding="utf-8") as f:
             veri = json.load(f)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError):
+        if GOMULU_ISTEMCI.get("client_id") and GOMULU_ISTEMCI.get("client_secret"):
+            return {
+                "client_id": GOMULU_ISTEMCI["client_id"],
+                "client_secret": GOMULU_ISTEMCI["client_secret"],
+            }
         raise OturumHatasi(
             f"İstemci kimliği okunamadı: {yol} — Google Cloud'dan indirilen "
             "client_secret JSON dosyasını bu konuma kopyalayın."
-        ) from exc
+        )
     kayit = veri.get("installed") or veri.get("web") or veri
     cid = kayit.get("client_id", "")
     gizli = kayit.get("client_secret", "")

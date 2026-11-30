@@ -805,7 +805,18 @@ class Postacim(tk.Tk):
                 continue
 
     def _menu_kur(self):
-        menü = tk.Menu(self)
+        # Menü nesnesi bir kez kurulur; sonraki yeniden kuruşlarda (hesap
+        # ekle/sil, tema) YERİNDE güncellenir. Gerekçe: açık pencereye ikinci
+        # kez `config(menu=yeni)` uygulamak bazı pencere yöneticilerinde
+        # (Mutter/XWayland) menü çubuğunu tümüyle kaybettiriyor.
+        mevcut = getattr(self, "ust_menu", None)
+        if mevcut is not None and mevcut.winfo_exists():
+            menü = mevcut
+            menü.delete(0, "end")
+        else:
+            menü = tk.Menu(self)
+            self.config(menu=menü)
+            self.ust_menu = menü  # test için
         dosya = tk.Menu(menü, tearoff=0)
         # İkonlar: sol tarafta, etiketle birlikte (compound)
         dosya.add_command(
@@ -931,8 +942,6 @@ class Postacim(tk.Tk):
             compound="left", command=self.kaldir,
         )
         menü.add_cascade(label="Yardım", menu=yardim)
-        self.config(menu=menü)
-        self.ust_menu = menü  # test için
         self.bind_all("<Control-n>", lambda e: self.yeni_posta())
         self.bind_all("<Control-r>", lambda e: self.yanitla())
         self.bind_all("<Control-Shift-R>", lambda e: self.yanitla_herkese())
@@ -6949,9 +6958,9 @@ def _google_istemci_hazirla(parent) -> bool:
 class HesapPenceresi(tk.Toplevel):
     """Hesap ekleme/düzenleme penceresi (Kurum EWS veya Gmail/IMAP).
 
-    Gmail için hazır ayar vardır: IMAP `imap.gmail.com:993`,
-    SMTP `smtp.gmail.com:465`; erişim yalnız Google (OAuth2) ile
-    yapılır (eski stil uygulama parolası kaldırıldı).
+    Kimlik seçimi her şeyi yönetir: sunucular otomatik dolar (Google →
+    Gmail, Microsoft → Outlook.com, MEB → meb.gov.tr), OAuth2 ise
+    "…ile yetkilendir…" düğmesi görünür. Hazır ayar düğmesi yoktur.
     """
 
     def __init__(self, ana: "Postacim", hesap: dict | None = None):
@@ -6967,7 +6976,9 @@ class HesapPenceresi(tk.Toplevel):
         self.resizable(False, False)
 
         self.tur_degisken = tk.StringVar(
-            value=(self.hesap.get("tur") if self.hesap else "ews")
+            # Yeni hesapta varsayılan IMAP: ilk kurulum kullanıcılarının
+            # çoğu Gmail/MEB/IMAP; EWS radyodan seçilir
+            value=(self.hesap.get("tur") if self.hesap else "imap")
         )
         self.ad_var = tk.StringVar(
             value=(self.hesap.get("ad", "") if self.hesap else "")
@@ -7091,6 +7102,8 @@ class HesapPenceresi(tk.Toplevel):
                     "Microsoft (OAuth2)"), width=28,
         )
         self.kimlik_kutu.grid(row=1, column=1, padx=6, pady=3, sticky="we")
+        # Yükleme sırasında kimlik otomatik seçimleri sunucuları ezmesin
+        self._kimlik_yukleniyor = True
         self.kimlik_var.trace_add("write", lambda *_: self._kimlik_goster())
         # Gmail adresinde eski stil (uygulama parolası) sunulmaz: yalnız
         # Google (OAuth2). Adres yazıldıkça/okundukça liste güncellenir.
@@ -7134,20 +7147,6 @@ class HesapPenceresi(tk.Toplevel):
         ttk.Entry(gid, textvariable=self.giden_port_var, width=6).pack(
             side="left", padx=(4, 0)
         )
-        # Hazır ayar düğmeleri: tek sıra, soldan MEB → Gmail → Outlook
-        ayar_dugmeleri = ttk.Frame(self.imap_cerceve)
-        ayar_dugmeleri.grid(row=5, column=0, columnspan=2, sticky="w",
-                            pady=(6, 0))
-        ttk.Button(
-            ayar_dugmeleri, text="MEB'e ayarla", command=self._meb_ayarla,
-        ).pack(side="left")
-        ttk.Button(
-            ayar_dugmeleri, text="Gmail'e ayarla", command=self._gmail_ayarla
-        ).pack(side="left", padx=(8, 0))
-        ttk.Button(
-            ayar_dugmeleri, text="Outlook'a ayarla",
-            command=self._outlook_ayarla,
-        ).pack(side="left", padx=(8, 0))
         satir += 1
 
         # Yardım metni (türe göre değişir)
@@ -7190,13 +7189,15 @@ class HesapPenceresi(tk.Toplevel):
         elif self.hesap is None:
             # Yeni hesap: varsayılan sunucular Gmail'dir (imap.gmail.com);
             # eski stil yerine doğrudan Google (OAuth2) önerilir. Google
-            # dışı adreste liste genişler, MEB düğmesi parola yöntemini kurar.
+            # dışı adreste liste genişler, kullanıcı kimliği değiştirince
+            # sunucular ona göre dolar.
             self.kimlik_var.set("Google (OAuth2)")
         else:
             self.kimlik_var.set("Uygulama parolası")
         self._kimlik_degerlerini_guncelle()
         self._oauth_durum_guncelle()
         self._tur_goster()
+        self._kimlik_yukleniyor = False
 
     # -------------------------------------------------------- oauth2 akışı
 
@@ -7206,8 +7207,13 @@ class HesapPenceresi(tk.Toplevel):
         Google adreslerinde (gmail.com/googlemail.com) eski stil
         (uygulama parolası) kaldırıldı — yalnız Google (OAuth2) sunulur
         ve seçim ona zorlanır. Diğer adreslerde dört yöntem vardır.
+
+        Yeni hesapta sağlayıcı ayrıca OTOMATİK tanınır: adres yazıldıkça
+        form IMAP'a geçer ve kimlik/sunucular kurulur (meb.* → MEB,
+        gmail → Google, outlook ailesi → Microsoft).
         """
-        if _google_epostasi(self.eposta_var.get()):
+        eposta = self.eposta_var.get()
+        if _google_epostasi(eposta):
             self.kimlik_kutu.configure(values=("Google (OAuth2)",))
             if self.kimlik_var.get() != "Google (OAuth2)":
                 self.kimlik_var.set("Google (OAuth2)")
@@ -7216,6 +7222,28 @@ class HesapPenceresi(tk.Toplevel):
                 "Uygulama parolası", "Google (OAuth2)", "Microsoft (OAuth2)",
                 "MEB (uygulama kodu)",
             ))
+        # Yeni hesapta bilinen sağlayıcıyı otomatik kur (kullanıcı formda
+        # kaybolmasın — ilk kurulum MEB/Gmail kullanıcıları için)
+        if self.hesap is None and "@" in eposta:
+            alan = eposta.rsplit("@", 1)[-1].lower().strip()
+            if _google_epostasi(eposta):
+                self._saglayici_kur("Google (OAuth2)")
+            elif alan.startswith("meb."):
+                self._saglayici_kur("MEB (uygulama kodu)")
+            elif microsoft_oturum.saglayici_tespit(eposta) == "microsoft":
+                self._saglayici_kur("Microsoft (OAuth2)")
+
+    def _saglayici_kur(self, kimlik: str):
+        """Sağlayıcı seçimini kurar: form IMAP'a geçer, kimlik seçilir.
+
+        Kimlik değişimi izini `_kimlik_goster`'i çağırır; o da sunucuları
+        `_sunuculari_doldur` ile otomatik doldurur.
+        """
+        if self.tur_degisken.get() != "imap":
+            self.tur_degisken.set("imap")
+            self._tur_goster()
+        if self.kimlik_var.get() != kimlik:
+            self.kimlik_var.set(kimlik)
 
     def _kimlik_goster(self):
         """Seçili kimlik yöntemine göre alanları gösterir/gizler."""
@@ -7234,14 +7262,52 @@ class HesapPenceresi(tk.Toplevel):
             self.oauth_cerceve.grid_remove()
             self.parola_etiket.grid()
             self.parola_giris.grid()
-        # MEB seçimi: sunucuları otomatik doldur, etiketi "uygulama kodu" yap
-        if "MEB" in kimlik:
+        # Kimlik seçimi sunucuları otomatik doldurur (yükleme sırasında
+        # değil — kayıtlı sunucular ezilmesin)
+        if not self._kimlik_yukleniyor:
+            if "MEB" in kimlik:
+                self.parola_etiket.configure(text="Uygulama kodu:")
+                self._sunuculari_doldur("meb")
+            elif "Google" in kimlik:
+                self.parola_etiket.configure(text="Uygulama parolası:")
+                self._sunuculari_doldur("google")
+            elif "Microsoft" in kimlik:
+                self.parola_etiket.configure(text="Uygulama parolası:")
+                self._sunuculari_doldur("microsoft")
+            else:
+                self.parola_etiket.configure(text="Uygulama parolası:")
+        elif "MEB" in kimlik:
             self.parola_etiket.configure(text="Uygulama kodu:")
-            self._meb_sunucu_doldur()
-        else:
-            self.parola_etiket.configure(text="Uygulama parolası:")
         # Yardım metni yönteme göre değişir
         self._tur_goster()
+
+    def _sunuculari_doldur(self, saglayici: str):
+        """Kimlik seçimine göre gelen/giden sunucuları doldurur.
+
+        Seçenekler: 'google' (Gmail), 'microsoft' (Outlook.com), 'meb'
+        (MEB kurumsal). Yeni hesapta hesap adı da önerilir.
+        """
+        if saglayici == "google":
+            if not self.ad_var.get().strip():
+                self.ad_var.set("Gmail")
+            self.gelen_var.set("imap.gmail.com")
+            self.gelen_port_var.set("993")
+            self.giden_var.set("smtp.gmail.com")
+            self.giden_port_var.set("465")
+        elif saglayici == "microsoft":
+            if not self.ad_var.get().strip():
+                self.ad_var.set("Outlook")
+            self.gelen_var.set("outlook.office365.com")
+            self.gelen_port_var.set("993")
+            self.giden_var.set("smtp-mail.outlook.com")
+            self.giden_port_var.set("587")
+        elif saglayici == "meb":
+            if not self.ad_var.get().strip():
+                self.ad_var.set("MEB")
+            self.gelen_var.set("epostagelen.meb.gov.tr")
+            self.gelen_port_var.set("993")
+            self.giden_var.set("epostagiden.meb.gov.tr")
+            self.giden_port_var.set("465")
 
     def _oauth_durum_guncelle(self):
         self.oauth_durum.configure(
@@ -7347,66 +7413,6 @@ class HesapPenceresi(tk.Toplevel):
                         "parolası girilir."
                     )
                 )
-
-    def _gmail_ayarla(self):
-        """Gmail için hazır sunucu ayarlarını doldurur.
-
-        Gmail'de eski stil (uygulama parolası) kaldırıldı: kimlik
-        yöntemi doğrudan Google (OAuth2)'ye kurulur.
-        """
-        self.tur_degisken.set("imap")
-        if not self.ad_var.get().strip():
-            self.ad_var.set("Gmail")
-        self.gelen_var.set("imap.gmail.com")
-        self.gelen_port_var.set("993")
-        self.giden_var.set("smtp.gmail.com")
-        self.giden_port_var.set("465")
-        self.kimlik_var.set("Google (OAuth2)")
-        self._tur_goster()
-
-    def _outlook_ayarla(self):
-        """Outlook.com için hazır sunucu ayarlarını doldurur.
-
-        Microsoft'un belgelenmiş Outlook.com ayarları: IMAP
-        `outlook.office365.com:993` (SSL/TLS), SMTP
-        `smtp-mail.outlook.com:587` (STARTTLS); kimlik yalnız
-        OAuth2'dir (Basic auth 16 Eylül 2024'ten beri kapalı).
-        """
-        self.tur_degisken.set("imap")
-        if not self.ad_var.get().strip():
-            self.ad_var.set("Outlook")
-        self.gelen_var.set("outlook.office365.com")
-        self.gelen_port_var.set("993")
-        self.giden_var.set("smtp-mail.outlook.com")
-        self.giden_port_var.set("587")
-        self.kimlik_var.set("Microsoft (OAuth2)")
-        self._tur_goster()
-
-    def _meb_sunucu_doldur(self):
-        """MEB sunucu ayarlarını doldurur (kimlik listesi + hazır düğme).
-
-        meb.gov.tr (merkez/İL/İlçe) sistemi TÜBİTAK BİLGEM'in Milli
-        E-Posta Sistemi'dir: IMAP `epostagelen.meb.gov.tr:993`,
-        SMTP `epostagiden.meb.gov.tr:465` (SSL).
-        """
-        if not self.ad_var.get().strip():
-            self.ad_var.set("MEB")
-        self.gelen_var.set("epostagelen.meb.gov.tr")
-        self.gelen_port_var.set("993")
-        self.giden_var.set("epostagiden.meb.gov.tr")
-        self.giden_port_var.set("465")
-
-    def _meb_ayarla(self):
-        """MEB kurumsal e-posta için hazır sunucu ayarlarını doldurur.
-
-        Parola yerine MEBBİS → Kişisel Bilgiler → Uygulama
-        Şifreleri'nden üretilen **uygulama kodu** kullanılır; kimlik
-        yöntemi "MEB (uygulama kodu)"na kurulur.
-        """
-        self.tur_degisken.set("imap")
-        self._meb_sunucu_doldur()
-        self.kimlik_var.set("MEB (uygulama kodu)")
-        self._tur_goster()
 
     # ------------------------------------------------------------------ kaydet
 

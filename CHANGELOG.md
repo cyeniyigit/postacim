@@ -3,6 +3,32 @@
 Bu dosya [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/) biçimindedir
 ve proje [SemVer](https://semver.org/lang/tr/) sürümleme kullanır.
 
+## [0.1.46] — 2026-11-30
+
+### Düzeltilen
+- **Menü kaybolma hatası:** Hesap Ekle → Kaydet'ten sonra üst menü
+  çubuğu bazı pencere yöneticilerinde (GNOME/Mutter) tümüyle
+  kayboluyordu. Neden: açık pencereye `config(menu=yeni)` ile menünün
+  ikinci kez bağlanması. Menü nesnesi artık yalnız bir kez kurulur;
+  sonraki güncellemeler (hesap ekle/sil, tema) içeriği yerinde yeniler.
+- **İlk kurulum penceresi:** yeni hesap artık "Gmail veya IMAP" ile
+  başlıyor (Exchange değil — MEB/Gmail kullanıcıları yanlış formda
+  takılıyordu). E-posta yazıldıkça sağlayıcı **otomatik tanınır**:
+  `meb.*` → MEB (uygulama kodu), gmail → Google (OAuth2), outlook
+  ailesi → Microsoft (OAuth2) — form, kimlik ve sunucular kendiliğinden
+  kurulur. Düzenleme penceresinde otomatik geçiş yoktur.
+
+### Eklenen
+- `google_oturum.py`: gömülü Google OAuth istemci yedeği
+  (`GOMULU_ISTEMCI`) — istemci dosyası yoksa gömülü kimlik kullanılır;
+  kullanıcı Google Cloud kurulumu yapmak zorunda kalmasın (kimlik
+  değerleri sonraki sürümde gömülecek).
+
+### Testler
+- `hesap_ui_test` (6 yeni kontrol: varsayılan tür, otomatik sağlayıcı
+  geçişleri, sunucu doldurma, düzenlemede değişmezlik),
+  `google_oturum_test` (gömülü yedek + boşken hata); `run_all.sh` 30/30.
+
 ## [0.1.45] — 2026-11-30
 
 ### Düzeltilen

@@ -5,7 +5,7 @@ Kapsar:
 - Hesap → klasör iki kademeli ağaç (Evolution tarzı)
 - Başka hesabın klasörüne tıklayınca hesap geçişi (aktif, başlık, mesajlar)
 - Hesaplar menüsü varlığı
-- Hesap ekleme penceresi + "Gmail'e ayarla" hazır ayarı
+- Hesap ekleme penceresi + kimlik seçimine göre sunucu doldurma
 - Giriş/silme akışlarının çökmemesi
 
 Kullanim:  xvfb-run -a .venv/bin/python tests/hesap_ui_test.py
@@ -390,9 +390,15 @@ def main() -> int:
                 and "Hesap Sil…" in ogeler, f"Hesaplar menüsü ({ogeler})")
         kontrol("Kurum" in ogeler and "Gmail" in ogeler, "menüde hesap adları")
 
-        # --- Hesap ekleme penceresi + Gmail hazır ayarı ---
+        # --- Hesap ekleme penceresi + Gmail (kimlik seçimi sunucuları doldurur) ---
         pencere = ui_mod.HesapPenceresi(uygulama)
-        pencere._gmail_ayarla()
+        pencere.tur_degisken.set("imap")
+        pencere._tur_goster()
+        # Kimlik seçimi sunucuları otomatik doldurur (hazır ayar düğmesi yok)
+        pencere.kimlik_var.set("Uygulama parolası")
+        pencere.gelen_var.set("bos.sunucu")
+        pencere.giden_var.set("bos.sunucu")
+        pencere.kimlik_var.set("Google (OAuth2)")
         kontrol(pencere.tur_degisken.get() == "imap", "Gmail ayarı tür=imap")
         kontrol(pencere.gelen_var.get() == "imap.gmail.com" and
                 pencere.gelen_port_var.get() == "993", "gelen sunucu hazır")
@@ -437,6 +443,35 @@ def main() -> int:
         pencere = ui_mod.HesapPenceresi(uygulama, hesap=eski_gmail)
         kontrol(pencere.kimlik_var.get() == "Google (OAuth2)",
                 "eski parola yöntemli Gmail düzenlemede OAuth2'ye zorlanır")
+        pencere.destroy()
+
+        # --- Otomatik sağlayıcı tespiti (ilk kurulum kullanıcıları için) ---
+        pencere = ui_mod.HesapPenceresi(uygulama)
+        kontrol(pencere.tur_degisken.get() == "imap",
+                "yeni hesapta varsayılan tür IMAP (EWS değil)")
+        pencere.eposta_var.set("713237@meb.k12.tr")
+        kontrol(pencere.tur_degisken.get() == "imap",
+                "meb.k12.tr yazınca tür imap")
+        kontrol(pencere.kimlik_var.get() == "MEB (uygulama kodu)",
+                "meb.k12.tr yazınca kimlik MEB'e otomatik geçti")
+        kontrol(pencere.gelen_var.get() == "epostagelen.meb.gov.tr",
+                "meb.k12.tr yazınca sunucular otomatik doldu")
+        pencere.eposta_var.set("ad.soyad@outlook.com")
+        kontrol(pencere.kimlik_var.get() == "Microsoft (OAuth2)",
+                "outlook.com yazınca kimlik Microsoft'a otomatik geçti")
+        kontrol(pencere.gelen_var.get() == "outlook.office365.com",
+                "outlook.com yazınca Outlook sunucuları doldu")
+        pencere.eposta_var.set("ad@gmail.com")
+        kontrol(pencere.kimlik_var.get() == "Google (OAuth2)",
+                "gmail yazınca kimlik Google (OAuth2)")
+        pencere.destroy()
+        # Düzenlemede otomatik geçiş YOK (kayıtlı hesap ezilmesin)
+        eski = dict(uygulama.istemci.hesap)
+        eski["tur"] = "ews"
+        pencere = ui_mod.HesapPenceresi(uygulama, hesap=eski)
+        pencere.eposta_var.set("713237@meb.k12.tr")
+        kontrol(pencere.tur_degisken.get() == "ews",
+                "düzenlemede adres yazınca tür değişmez")
         pencere.destroy()
 
         # --- MEB kimlik öğesi: listede var, seçince sunucular dolar ---
@@ -487,9 +522,11 @@ def main() -> int:
                 f"aktif hesap geçerli kaldı ({uygulama.aktif_id})")
         kontrol(uygulama.istemci is not None, "silme sonrası bağlı")
 
-        # --- Hesap ekleme penceresi + Outlook hazır ayarı ---
+        # --- Hesap ekleme penceresi + Outlook (kimlik seçimi sunucuları doldurur) ---
         pencere = ui_mod.HesapPenceresi(uygulama)
-        pencere._outlook_ayarla()
+        pencere.tur_degisken.set("imap")
+        pencere._tur_goster()
+        pencere.kimlik_var.set("Microsoft (OAuth2)")
         kontrol(pencere.tur_degisken.get() == "imap", "Outlook ayarı tür=imap")
         kontrol(pencere.gelen_var.get() == "outlook.office365.com" and
                 pencere.gelen_port_var.get() == "993",

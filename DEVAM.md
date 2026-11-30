@@ -2562,3 +2562,70 @@ tarafına altının en son alış ve satış fiyatı nı yazalım"
 - Bekleyen: başka kullanıcının "MEB + Gmail'e kurulumdan hemen sonra
   bağlanamama" hatasının ekran görüntüsü/sürüm bilgisi istendi
   (tahminle tanı yok — kural 2).
+
+→ 0.1.45 "github push" ile yayımlandı (ed8294f, etiket v0.1.45) —
+  Release: github.com/cyeniyigit/postacim/releases/tag/v0.1.45 (gh ile
+  ilk otomatik Release). Kurulu kopya 0.1.45'e yükseltildi.
+
+## Oturum 2026-11-30 (devam 4) — hesap ekleme sadeleştirildi
+- İstek: "hesap ekleme kısmı saçma olmuş ... bulmacaya dönmüş".
+  Kullanıcı kararı: hazır ayar düğmeleri (Gmail/Outlook/MEB'e ayarla)
+  kaldırıldı; kimlik seçimi sunucuları otomatik dolduruyor
+  (_sunuculari_doldur: google→imap.gmail.com:993/smtp.gmail.com:465,
+  microsoft→outlook.office365.com:993/smtp-mail.outlook.com:587,
+  meb→epostagelen/epostagiden.meb.gov.tr 993/465; boşsa hesap adı
+  da önerilir: Gmail/Outlook/MEB). Akış: Kimlik seç → sunucular
+  dolsun → gerekiyorsa "…ile yetkilendir…" → Kaydet.
+- _kimlik_yukleniyor bayrağı: kayıt düzenleme açılışında kimlik
+  otomatik seçimi kayıtlı sunucuları ezmesin (yalnız kullanıcı
+  kimliği değiştirince doldurur).
+- Eski _gmail_ayarla/_outlook_ayarla/_meb_ayarla/_meb_sunucu_doldur
+  kaldırıldı; hesap_ui_test kimlik seçim akışına göre güncellendi.
+- run_all.sh 30/30 geçti. Önizleme: ~/hesap-sade-onizleme.png.
+  Kurulu kopya güncellendi (sürüm değişmedi — kural 10).
+- Bekleyen: "üst menü kayboluyor" hatası için kullanıcı ekran
+  görüntüsü gönderecek (tahminle düzeltme yok).
+
+## Oturum 2026-11-30 (devam 5) — menü kaybolma hatası düzeltildi
+- Kullanıcı ekranı (~/menu.png) + tetikleyici: Hesap Ekle → Kaydet →
+  form kapanınca üst menü çubuğu tümüyle kayboluyor (0 piksel yükseklik).
+- İnceleme: _kaydet → _menu_kur() tüm menüyü YENİDEN kuruyordu
+  (tk.Menu + config(menu=yeni)); açık (haritalanmış) pencereye ikinci kez
+  config(menu=) uygulamak bazı pencere yöneticilerinde (Mutter/XWayland,
+  kullanıcının GNOME ortamı) menü çubuğunu kaybettiriyor. openbox altında
+  tam akışla doğrulandı (config(menu=) değişiyor, WM etkileniyor).
+- Düzeltme: _menu_kur artık kök menü nesnesini BİR KEZ kurar; sonraki
+  kuruşlarda (hesap ekle/sil, tema) menü.delete(0,"end") + öğeleri
+  yeniden ekleyerek YERİNDE günceller — config(menu=) ikinci kez hiç
+  çağrılmaz, menü nesnesi yaşam boyu sabit kalır.
+- Doğrulama (openbox, Xvfb): Kaydet sonrası cget("menu") aynı nesne
+  ('.!menu' → '.!menu2' DEĞİL), 4 öğe yerinde, hesaplar listesi
+  güncellendi; piksel olarak menü çiziliyor. run_all.sh 30/30.
+- Kurulu kopya güncellendi (sürüm değişmedi — kural 10). Kullanıcıdan
+  gerçek ortamında doğrulama bekleniyor.
+
+## Oturum 2026-11-30 (devam 6) — ilk kurulum penceresi + Gmail istemcisi
+- İstek: "ilk yüklemeden sonra gelen hesap ekleme penceresini bir incele
+  ... gmail ve meb ile bağlanamadıklarını söylüyorlar".
+- Bulgular: (1) yeni hesap penceresi EWS ile başlıyordu — MEB/Gmail
+  kullanıcıları yanlış formda takılıyordu; (2) Gmail OAuth2 kullanıcının
+  Google Cloud'dan client_secret getirmesini istiyordu — normal kullanıcı
+  yapamaz (google_istemci.json hiçbir yerde yoktu).
+- Düzeltmeler (kullanıcı kararlarıyla):
+  1. Yeni hesapta varsayılan tür "imap" (EWS değil); e-posta yazdıkça
+     sağlayıcı OTOMATİK tanınıyor (meb.* → MEB (uygulama kodu),
+     gmail → Google (OAuth2), outlook ailesi → Microsoft (OAuth2)) —
+     tur IMAP'a geçer, kimlik seçilir, sunucular dolar
+     (_kimlik_degerlerini_guncelle + _saglayici_kur). Düzenleme
+     penceresinde otomatik geçiş yok (kayıtlı hesap ezilmesin).
+  2. google_oturum.py: GOMULU_ISTEMCI eklendi — dosya yoksa gömülü
+     kimlik kullanılır (Google Cloud kurulumu gerekmesin). Şimdilik
+     BOŞ; kullanıcı Google Cloud'da tek seferlik masaüstü istemcisi
+     kaydedecek, client_id/secret doldurulacak.
+- Testler: hesap_ui_test'e 6 yeni kontrol (varsayılan tür, meb/outlook/
+  gmail otomatik geçiş, sunucu doldurma, düzenlemede değişmezlik);
+  google_oturum_test'e gömülü yedek + boşken hata denetimleri.
+  run_all.sh 30/30. Önizleme: ~/ilk-kurulum-onizleme.png.
+  Kurulu kopya güncellendi (sürüm değişmedi — kural 10).
+- Bekleyen: Google Cloud tek seferlik istemci kaydı (adımlar kullanıcıya
+  verildi) → GOMULU_ISTEMCI doldurulacak → "github push".
