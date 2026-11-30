@@ -2900,12 +2900,24 @@ class Postacim(tk.Tk):
                 "gerekmez)."
             )
         elif imap_mi:
-            yardim = (
-                "Gmail için: Google Hesabı → Güvenlik → 2 Adımlı Doğrulama\n"
-                "açıkken 16 haneli uygulama parolası oluşturun (normal parola\n"
-                "çalışmaz). Gmail'de IMAP etkinleştirilmiş olmalıdır."
-            )
-            kullanici_etiket, parola_etiket = "E-posta:", "Uygulama parolası:"
+            alan = (hesap.get("kullanici") or "").rsplit(
+                "@", 1
+            )[-1].lower().strip()
+            meb_mi = "meb.gov.tr" in (hesap.get("gelen_sunucu") or "") \
+                or alan.startswith("meb.")
+            if meb_mi:
+                yardim = (
+                    "MEB hesaplarında parola yerine MEBBİS → Kişisel\n"
+                    "Bilgiler → Uygulama Şifreleri'nden üretilen\n"
+                    "uygulama kodu girilir."
+                )
+                kullanici_etiket, parola_etiket = "E-posta:", "Uygulama kodu:"
+            else:
+                yardim = (
+                    "IMAP: sunucunun istediği parola ya da uygulama\n"
+                    "parolası girilir."
+                )
+                kullanici_etiket, parola_etiket = "E-posta:", "Parola:"
         else:
             yardim = (
                 "Kurumunuzda IMAP/SMTP portları dışarıdan kapalı; e-posta\n"

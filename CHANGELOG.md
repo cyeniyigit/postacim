@@ -3,6 +3,19 @@
 Bu dosya [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/) biçimindedir
 ve proje [SemVer](https://semver.org/lang/tr/) sürümleme kullanır.
 
+## [0.1.45] — 2026-11-30
+
+### Düzeltilen
+- **Giriş penceresi sağlayıcıya duyarlı oldu:** MEB hesabında kimlik
+  hatasında gösterilen giriş penceresi Gmail'e özel talimat veriyordu
+  ("Gmail için: Google Hesabı → …"). Artık MEB'de MEBBİS → Kişisel
+  Bilgiler → Uygulama Şifreleri talimatı ve **"Uygulama kodu:"**
+  etiketi görülür; diğer IMAP hesaplarında genel metin ("E-posta:" /
+  "Parola:") gösterilir.
+- **MEB tespiti genişletildi:** sağlayıcı tespiti artık `meb.k12.tr`
+  gibi **meb.* alan adlarını** da yakalar (sunucu `meb.gov.tr` içermese
+  bile) — hata metinleri doğru yönlendirir.
+
 ## [0.1.44] — 2026-11-30
 
 ### Eklenen

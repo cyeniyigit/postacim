@@ -2547,3 +2547,18 @@ tarafına altının en son alış ve satış fiyatı nı yazalım"
   meb hata metni denetimi; run_all.sh tam tur 30/30 (arka plan log:
   /tmp/opencode/run_all_son.log). Kurulu kopya güncellendi (sürüm
   değişmedi — kural 10). Önizleme: ~/meb-onizleme.png.
+
+## Oturum 2026-11-30 (devam 3) — giriş penceresi sağlayıcıya duyarlı
+- Kullanıcı ekranı (~/hata.png): MEB hesabında (713237@meb.k12.tr) kimlik
+  hata penceresi Gmail'e özel eski metin gösteriyordu — çalışan uygulama
+  güncelleme öncesi koddu (yeniden başlatma gerekiyor). Ayrıca _kimlik_
+  penceresi (giriş penceresi) yardım metni Gmail'e sabitti; MEB'de
+  MEBBİS uygulama kodu talimatı + "Uygulama kodu:" etiketi, diğer
+  IMAP'ta genel metin ("E-posta:/Parola:") gösterilecek şekilde
+  sağlayıcıya duyarlı yapıldı. imap.py _saglayici meb.gov.tr sunucusunu
+  VE meb.* alan adlarını (meb.k12.tr dahil) "meb" olarak tespit ediyor.
+- Testler: microsoft_oturum_test + hesap_ui_test geçti; kurulu kopya
+  güncellendi (sürüm değişmedi — kural 10).
+- Bekleyen: başka kullanıcının "MEB + Gmail'e kurulumdan hemen sonra
+  bağlanamama" hatasının ekran görüntüsü/sürüm bilgisi istendi
+  (tahminle tanı yok — kural 2).

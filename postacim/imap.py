@@ -207,7 +207,9 @@ class ImapIstemci:
         s = (self.hesap.get("saglayici") or "").strip()
         if s in ("microsoft", "google"):
             return s
-        if "meb.gov.tr" in (self.gelen_sunucu or ""):
+        alan = (self.kullanici or "").rsplit("@", 1)[-1].lower().strip()
+        if "meb.gov.tr" in (self.gelen_sunucu or "") \
+                or alan.startswith("meb."):
             return "meb"
         return microsoft_oturum.saglayici_tespit(self.kullanici) or "google"
 
