@@ -3,6 +3,20 @@
 Bu dosya [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/) biçimindedir
 ve proje [SemVer](https://semver.org/lang/tr/) sürümleme kullanır.
 
+## [0.1.47] — 2026-11-30
+
+### Düzeltilen
+- **Microsoft istemci kimliği artık sorulmuyor:** "Microsoft ile
+  yetkilendir…" deyince çıkan "Application (client) ID" penceresi
+  kaldırıldı — Thunderbird'ün genel masaüstü istemci kimliği koda
+  gömüldü (`GOMULU_ISTEMCI`); dosya yoksa o kullanılır. Kendi Azure
+  kaydını kullanmak isteyen `~/.config/postacim/microsoft_istemci.json`
+  dosyasını yazarak ezebilir. Microsoft yardım metni güncellendi.
+
+### Testler
+- `microsoft_oturum_test`: gömülü yedek + Thunderbird kimliği doğruluğu
+  denetimleri; `run_all.sh` 30/30.
+
 ## [0.1.46] — 2026-11-30
 
 ### Düzeltilen

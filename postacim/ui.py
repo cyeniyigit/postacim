@@ -7383,10 +7383,9 @@ class HesapPenceresi(tk.Toplevel):
                         "Microsoft (OAuth2): Outlook.com'da Basic auth\n"
                         "kapalıdır — uygulama parolası çalışmaz; yalnız\n"
                         "OAuth2 kabul edilir. 'Microsoft ile yetkilendir…'\n"
-                        "tarayıcıda bir kez giriş ister. İstemci kimliği\n"
-                        "(Application/client ID) Azure portalındaki\n"
-                        "uygulama kaydınızdan bir kez istenir. Outlook.com\n"
-                        "web ayarlarında POP/IMAP erişimi açık olmalı."
+                        "tarayıcıda bir kez giriş ister (parola gerekmez).\n"
+                        "Outlook.com web ayarlarında POP/IMAP erişimi\n"
+                        "açık olmalı."
                     )
                 )
             elif "OAuth2" in kimlik:

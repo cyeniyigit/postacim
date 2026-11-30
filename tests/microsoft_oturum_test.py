@@ -97,10 +97,35 @@ class IstemciTest(unittest.TestCase):
         self.assertEqual(okunan["client_id"], "azure-cid")
 
     def test_oku_yok(self):
-        with self.assertRaises(microsoft_oturum.OturumHatasi):
-            microsoft_oturum.istemci_yukle(
+        # Gömülü istemci boşken dosya yokluğu hata verir
+        eski = dict(microsoft_oturum.GOMULU_ISTEMCI)
+        microsoft_oturum.GOMULU_ISTEMCI["client_id"] = ""
+        try:
+            with self.assertRaises(microsoft_oturum.OturumHatasi):
+                microsoft_oturum.istemci_yukle(
+                    os.path.join(self.dizin, "yok.json")
+                )
+        finally:
+            microsoft_oturum.GOMULU_ISTEMCI.update(eski)
+
+    def test_gomulu_istemci_yedek(self):
+        # Dosya yoksa gömülü kimlik kullanılır (Azure kaydı gerekmesin)
+        eski = dict(microsoft_oturum.GOMULU_ISTEMCI)
+        microsoft_oturum.GOMULU_ISTEMCI["client_id"] = "gomulu-cid"
+        try:
+            okunan = microsoft_oturum.istemci_yukle(
                 os.path.join(self.dizin, "yok.json")
             )
+            self.assertEqual(okunan["client_id"], "gomulu-cid")
+        finally:
+            microsoft_oturum.GOMULU_ISTEMCI.update(eski)
+
+    def test_gomulu_thunderbird_kimligi(self):
+        # Varsayılan gömülü kimlik Thunderbird'ün genel kimliğidir
+        self.assertEqual(
+            microsoft_oturum.GOMULU_ISTEMCI["client_id"],
+            "9e5f94bc-e8a4-4e73-b8be-63364c29d753",
+        )
 
     def test_kaydet_bos_kimlik(self):
         with self.assertRaises(microsoft_oturum.OturumHatasi):

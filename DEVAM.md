@@ -2629,3 +2629,24 @@ tarafına altının en son alış ve satış fiyatı nı yazalım"
   Kurulu kopya güncellendi (sürüm değişmedi — kural 10).
 - Bekleyen: Google Cloud tek seferlik istemci kaydı (adımlar kullanıcıya
   verildi) → GOMULU_ISTEMCI doldurulacak → "github push".
+
+→ 0.1.46 "gh ile güncelle" ile yayımlandı (abbc934, etiket v0.1.46) —
+  Release: github.com/cyeniyigit/postacim/releases/tag/v0.1.46 (gh).
+  Kurulu kopya 0.1.46'ya yükseltildi. Bekleyen: Google Cloud istemci
+  kaydı → GOMULU_ISTEMCI doldurulacak (0.1.47).
+
+## Oturum 2026-11-30 (devam 7) — Microsoft istemci kimliği gömüldü
+- Kullanıcı ekranı (~/aid.jpeg): diğer kullanıcı (sametcan.sahin@outlook
+  .com.tr) "Microsoft ile yetkilendir…" deyince "Application (client) ID"
+  soran pencere çıkmış — istemci kimliği dosyadan bekleniyordu; bizim
+  makinede vardı (Thunderbird genel kimliği), onlarda yoktu.
+- Düzeltme: microsoft_oturum.py'ye GOMULU_ISTEMCI eklendi (Thunderbird'ün
+  genel masaüstü kimliği 9e5f94bc-… — kullanıcı onaylamıştı). Dosya yoksa
+  gömülü kimlik kullanılır; "Application (client) ID" penceresi artık
+  çıkmaz. Kendi kaydını isteyen dosya yazarak ezebilir. Microsoft yardım
+  metni güncellendi (istemci kimliği bir kez istenir cümlesi kaldırıldı).
+- Testler: test_oku_yok gömülü-boş varsayımına çevrildi + 2 yeni denetim
+  (gömülü yedek, Thunderbird kimliği doğruluğu); run_all.sh 30/30.
+  Kurulu kopya güncellendi (sürüm değişmedi — kural 10).
+- Bekleyen: "github push" ile 0.1.47 (kullanıcının alabilmesi için) +
+  Gmail GOMULU_ISTEMCI değerleri (Google Cloud kaydı sürüyor).

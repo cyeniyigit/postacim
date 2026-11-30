@@ -69,6 +69,15 @@ ISTEMCI_DOSYA = os.path.join(
     os.path.expanduser("~"), ".config", "postacim", "microsoft_istemci.json"
 )
 
+# Postacım'ın gömülü Microsoft OAuth istemcisi: Thunderbird'ün herkese
+# açık masaüstü istemci kimliği (Mozilla kaynak kodunda belgeli; PKCE
+# ile kullanılır, gizli anahtara gerek yoktur). Dosya yoksa bu kimlik
+# kullanılır — kullanıcı Azure kaydı yapmak zorunda kalmasın. Kendi
+# kaydını isteyen ISTEMCI_DOSYA'ya yazarak ezebilir.
+GOMULU_ISTEMCI = {
+    "client_id": "9e5f94bc-e8a4-4e73-b8be-63364c29d753",
+}
+
 # Outlook aile domains: sağlayıcı tespiti için (imap.py kullanır)
 OUTLOOK_ETKİ_ALANLARI = (
     "outlook.com", "outlook.com.tr", "hotmail.com", "hotmail.com.tr",
@@ -107,16 +116,20 @@ def istemci_yukle(yol: str = ISTEMCI_DOSYA) -> dict:
     Kabul edilen biçimler: düz `{"client_id": ...}` (Azure Application
     (client) ID), `{"clientId": ...}` / `{"appid": ...}` varyantları ve
     `{"client_id": ..., "client_secret": ...}` (gizli istemci) kaydı.
+    Dosya yoksa **gömülü istemci** (`GOMULU_ISTEMCI`) kullanılır —
+    kullanıcı Azure kaydı yapmak zorunda kalmasın.
     """
     try:
         with open(yol, "r", encoding="utf-8") as f:
             veri = json.load(f)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError):
+        if GOMULU_ISTEMCI.get("client_id"):
+            return {"client_id": GOMULU_ISTEMCI["client_id"]}
         raise OturumHatasi(
             f"İstemci kimliği okunamadı: {yol} — Azure portalından aldığınız "
             "Application (client) ID değerini JSON olarak kaydedin "
             '(örn. {"client_id": "00000000-..."}).'
-        ) from exc
+        )
     kayit = veri if isinstance(veri, dict) else {}
     cid = (
         kayit.get("client_id") or kayit.get("clientId")
