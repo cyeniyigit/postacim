@@ -24,6 +24,7 @@ import smtplib
 import socket
 import ssl
 import threading
+import time
 from datetime import datetime, timezone
 from email import policy as mime_policy
 from email.message import EmailMessage
@@ -348,6 +349,19 @@ class ImapIstemci:
         geri_cagri.ikinci = False
         baglanti.authenticate("XOAUTH2", geri_cagri)
 
+    def _taze_token_mi(self) -> bool:
+        """OAuth2 token'ı son birkaç dakikada verilmiş gibi mi?
+
+        İlk izin sonrası token'ın IMAP yetkileri hesaba birkaç saniyede
+        yayılabilir; o pencerede giriş reddedilir. Token tazeyse bir kez
+        bekleyip yeniden denenir — uyarı en son çare olsun.
+        """
+        if self.yontem != "oauth2":
+            return False
+        sona_erme = int((self.oauth or {}).get("sona_erme", 0) or 0)
+        # 3600 sn'lik token 5 dk'dan taze verildiyse (sona_erme çok uzak)
+        return sona_erme - time.time() > 3300
+
     def _baglan(self) -> None:
         with self._kilit:
             if self.imap is not None:
@@ -359,6 +373,19 @@ class ImapIstemci:
             try:
                 self.imap = self._yeni_baglanti()
                 self._secili = None
+            except EwsYetkiHatasi:
+                self.imap = None
+                # Yeni verilmiş token ilk denemede reddedilebilir (izin
+                # yayılımı) — tazeyse 15 sn bekleyip bir kez daha dene
+                if not self._taze_token_mi():
+                    raise
+                time.sleep(15)
+                try:
+                    self.imap = self._yeni_baglanti()
+                    self._secili = None
+                except Exception:
+                    self.imap = None
+                    raise
             except Exception:
                 self.imap = None
                 raise

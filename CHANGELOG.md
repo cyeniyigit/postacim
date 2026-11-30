@@ -3,6 +3,16 @@
 Bu dosya [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/) biçimindedir
 ve proje [SemVer](https://semver.org/lang/tr/) sürümleme kullanır.
 
+## [0.1.48] — 2026-11-30
+
+### Düzeltilen
+- **İlk yetkilendirme sonrası tek seferlik bağlantı uyarısı:** yeni
+  verilmiş OAuth2 token'ı, izinlerin hesaba yayılması nedeniyle ilk
+  IMAP girişinde bir kez reddedilebiliyordu ve kullanıcıya korkutucu
+  "yeniden yetkilendirmek gerekebilir" uyarısı dönüyordu. Artık token
+  tazeyse bağlantı 15 sn bekleyip bir kez otomatik yeniden denenir;
+  uyarı yalnız ikinci deneme de başarısızsa gösterilir.
+
 ## [0.1.47] — 2026-11-30
 
 ### Düzeltilen

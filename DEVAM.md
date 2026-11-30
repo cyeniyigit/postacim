@@ -2650,3 +2650,27 @@ tarafına altının en son alış ve satış fiyatı nı yazalım"
   Kurulu kopya güncellendi (sürüm değişmedi — kural 10).
 - Bekleyen: "github push" ile 0.1.47 (kullanıcının alabilmesi için) +
   Gmail GOMULU_ISTEMCI değerleri (Google Cloud kaydı sürüyor).
+
+→ 0.1.47 "github push" ile yayımlandı (3d8adb3, etiket v0.1.47) —
+  Release: github.com/cyeniyigit/postacim/releases/tag/v0.1.47 (gh).
+  Kurulu kopya 0.1.47'ye yükseltildi. Sametcan'ın güncelleyip Outlook
+  yetkilendirmesini yeniden denemesi bekleniyor.
+
+## Oturum 2026-11-30 (devam 8) — ilk yetkilendirme uyarısı yumuşatıldı
+- Kullanıcı ekranı (~/gb.jpeg): "Microsoft kimlik doğrulaması başarısız
+  — hesabı yeniden yetkilendirmek gerekebilir" uyarısı + yeniden
+  yetkilendirme penceresi. Kullanıcı yanıtı: uyarı BİR KEZ çıkıp sonraki
+  açılışlarda çıkmıyor; microsoft_istemci.json yok.
+- İnceleme: kod yolu (yetkilendirme → token kaydı → yeniden bağlanma)
+  sağlam; kalıntı davranış, ilk izin sonrası üretilen token'ın IMAP
+  yetkileri hesaba yayılırken ilk girişte reddedilmesi (Microsoft'un
+  bilinen gecikmesi). Uyarı en son çare olmalıydı.
+- Düzeltme (imap.py): ImapIstemci._baglan — EwsYetkiHatasi'nde token
+  TAZE ise (sona_erme çok uzak = son ~5 dk'da verilmiş) 15 sn bekleyip
+  bir kez otomatik yeniden denenir; ikinci deneme de başarısızsa uyarı
+  yükselir. _taze_token_mi() yardımcısı + `import time` eklendi (yoktu;
+  test yakaladı).
+- Testler: YenidenDeneTest (taze token yeniden dener / bayat token
+  hemen fırlatır — 2 denetim); microsoft_oturum_test 31, run_all.sh
+  30/30. Kurulu kopya güncellendi (sürüm değişmedi — kural 10).
+- Bekleyen: "github push" (0.1.48) + Gmail GOMULU_ISTEMCI değerleri.

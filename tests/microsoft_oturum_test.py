@@ -29,6 +29,7 @@ KOK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, KOK)
 
 from postacim import microsoft_oturum  # noqa: E402
+from postacim.ews import EwsYetkiHatasi  # noqa: E402
 from postacim.imap import ImapIstemci  # noqa: E402
 
 ISTEMCI = {"client_id": "00000000-1111-2222-3333-444444444444"}
@@ -511,6 +512,54 @@ class Xoauth2Test(unittest.TestCase):
 
         with self.assertRaises(Exception):
             istemci._smtp_xoauth2(SahteSmtp())
+
+
+class YenidenDeneTest(unittest.TestCase):
+    """Taze OAuth2 token'ında bağlantı yeniden denemesi (izin yayılımı)."""
+
+    def _istemci(self, taze: bool) -> ImapIstemci:
+        sona_erme = time.time() + (3500 if taze else 60)
+        return ImapIstemci({
+            "kullanici": "a@outlook.com", "saglayici": "microsoft",
+            "yontem": "oauth2",
+            "oauth": {"access_token": "tok", "refresh_token": "r",
+                      "sona_erme": sona_erme},
+        })
+
+    def test_taze_token_bir_kez_yeniden_dener(self):
+        # İlk izin sonrası token IMAP'ta bir kez reddedilebilir; tazeyse
+        # bekleyip yeniden denenir, uyarı en sonda gösterilir
+        istemci = self._istemci(taze=True)
+        cagri = {"n": 0}
+
+        def yeni():
+            cagri["n"] += 1
+            if cagri["n"] == 1:
+                raise EwsYetkiHatasi("ilk deneme reddedildi")
+            return "baglanti"
+
+        istemci._yeni_baglanti = yeni
+        with mock.patch("postacim.imap.time.sleep") as uyku:
+            istemci._baglan()
+        self.assertEqual(cagri["n"], 2)
+        uyku.assert_called_once()
+        self.assertIsNotNone(istemci.imap)
+
+    def test_bayat_token_hemen_firlatir(self):
+        # Eski token'da yeniden deneme yok — hata doğrudan yükselir
+        istemci = self._istemci(taze=False)
+        cagri = {"n": 0}
+
+        def yeni():
+            cagri["n"] += 1
+            raise EwsYetkiHatasi("red")
+
+        istemci._yeni_baglanti = yeni
+        with mock.patch("postacim.imap.time.sleep") as uyku:
+            with self.assertRaises(EwsYetkiHatasi):
+                istemci._baglan()
+        self.assertEqual(cagri["n"], 1)
+        uyku.assert_not_called()
 
 
 if __name__ == "__main__":
